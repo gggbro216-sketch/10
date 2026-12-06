@@ -1424,7 +1424,10 @@
     let ok = 0, fail = 0;
     for (const f of list) {
       const name = (f.webkitRelativePath || f.name || '').replace(/^.*?[\\/]/, '') || ('file_' + Date.now());
-      if (BIN_EXT.test(name)) {
+      if (/\.zip$/i.test(name) && typeof unzipToVFS === 'function') {
+        const res = await unzipToVFS(f).catch(() => null);
+        if (res) { ok += res.added || 0; fail += res.failed || 0; } else fail++;
+      } else if (BIN_EXT.test(name)) {
         // бинарный файл — читаем как data URL и сохраняем как есть
         const dataUrl = await new Promise((res, rej) => {
           const r = new FileReader();
@@ -1435,9 +1438,6 @@
         if (!dataUrl) { fail++; continue; }
         const r = VFS.writeFile(name, dataUrl);
         if (r && r.ok) ok++; else fail++;
-      } else if (/\.zip$/i.test(name) && typeof unzipToVFS === 'function') {
-        const res = await unzipToVFS(f).catch(() => null);
-        if (res) ok += res.added || 0, fail += res.failed || 0; else fail++;
       } else {
         const text = await new Promise((res) => {
           const r = new FileReader();
@@ -1455,7 +1455,9 @@
   }
   const addFilesBtn = $('#btn-add-files');
   const attachInput = $('#attach-input');
+  const compAttachBtn = $('#btn-attach');
   if (addFilesBtn && attachInput) addFilesBtn.addEventListener('click', () => attachInput.click());
+  if (compAttachBtn && attachInput) compAttachBtn.addEventListener('click', () => attachInput.click());
   if (attachInput) attachInput.addEventListener('change', async () => {
     const r = await addFilesToProject(attachInput.files);
     attachInput.value = '';
