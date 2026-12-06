@@ -64,9 +64,34 @@
       });
   }
 
-  function mergeWithCache(baseUrl) {
-    var c = cachedModels(baseUrl) || [];
-    return c;
+  // Принимает свежий список моделей (опц.), объединяет с кэшем.
+  // Всегда возвращает массив объектов { id, label }.
+  function mergeWithCache(baseUrl, fresh) {
+    var map = Object.create(null);
+    var cached = cachedModels(baseUrl) || [];
+    (cached || []).forEach(function (m) {
+      if (!m) return;
+      var id = typeof m === 'string' ? m : m.id;
+      if (!id) return;
+      map[id] = { id: id, label: (m.label || id) };
+    });
+    (fresh || []).forEach(function (m) {
+      if (!m) return;
+      var id = typeof m === 'string' ? m : m.id;
+      if (!id) return;
+      map[id] = { id: id, label: (m.label || id) };
+    });
+    var out = Object.keys(map).map(function (id) { return map[id]; });
+    out.sort(function (a, b) { return a.id.localeCompare(b.id); });
+    // сохраняем объединение в кэш, чтобы следующий openSettings был с данными
+    if (fresh && fresh.length && baseUrl) {
+      try {
+        var c = loadCache();
+        c[baseUrl] = { ts: Date.now(), list: out };
+        saveCache(c);
+      } catch (e) { /* ignore quota */ }
+    }
+    return out;
   }
 
   window.Models = {

@@ -36,7 +36,6 @@
   const inProfile = $('#in-profile');
   const inCustomTools = $('#in-custom-tools');
   const inMemory = $('#in-memory');
-  const modelListEl = $('#model-list');
   const settingsStatus = $('#settings-status');
 
   // ---------- Состояние чата ----------
@@ -115,10 +114,10 @@
       });
     }
     if (sel) sel.value = s.provider || 'openai';
-    document.getElementById('in-base-url').value = s.baseUrl || '';
-    document.getElementById('in-api-key').value = s.apiKey || '';
-    document.getElementById('in-temp').value = s.temperature;
-    document.getElementById('in-profile').value = s.profile || 'general';
+    if (inBaseUrl) inBaseUrl.value = s.baseUrl || '';
+    if (inApiKey) inApiKey.value = s.apiKey || '';
+    if (inTemp) inTemp.value = s.temperature;
+    if (inProfile) inProfile.value = s.profile || 'general';
     var eff = document.getElementById('in-effort');
     if (eff) eff.value = s.reasoningEffort || 'medium';
     var sr = document.getElementById('in-show-reasoning');
@@ -156,24 +155,73 @@
   }
 
   async function testConnection() {
-    settingsStatus.textContent = 'Проверяю…';
-    settingsStatus.className = 'status';
+    if (settingsStatus) {
+      settingsStatus.textContent = 'Проверяю…';
+      settingsStatus.className = 'status';
+    }
     try {
-      const baseUrl = inBaseUrl.value.trim() || settings.baseUrl;
-      const apiKey = inApiKey.value.trim();
+      const baseUrl = (inBaseUrl ? inBaseUrl.value.trim() : '') || settings.baseUrl;
+      const apiKey = inApiKey ? inApiKey.value.trim() : '';
       const res = await API.check(baseUrl, apiKey);
-      settingsStatus.textContent = 'OK, моделей: ' + res.models.length;
-      settingsStatus.className = 'status ok';
-      if (res.models.length) {
-        modelListEl.innerHTML = res.models
-          .slice(0, 200)
-          .map((id) => '<option value="' + escapeAttr(id) + '"></option>')
-          .join('');
-        if (!inModel.value && res.models[0]) inModel.value = res.models[0];
+      const ids = (res && res.models) ? res.models : [];
+      if (settingsStatus) {
+        settingsStatus.textContent = 'OK, моделей: ' + ids.length;
+        settingsStatus.className = 'status ok';
+      }
+      if (ids.length) {
+        var merged = Models.mergeWithCache(baseUrl, ids.map(function (id) { return { id: id, label: id }; }));
+        if (inModel) {
+          inModel.innerHTML = '';
+          merged.forEach(function (m) {
+            var o = document.createElement('option');
+            o.value = m.id; o.textContent = m.label;
+            if (m.id === settings.model) o.selected = true;
+            inModel.appendChild(o);
+          });
+          if (!inModel.value && merged[0]) inModel.value = merged[0].id;
+        }
+        refreshModelBadge();
       }
     } catch (e) {
-      settingsStatus.textContent = 'Ошибка: ' + (e.message || e);
-      settingsStatus.className = 'status err';
+      if (settingsStatus) {
+        settingsStatus.textContent = 'Ошибка: ' + (e.message || e);
+        settingsStatus.className = 'status err';
+      }
+    }
+  }
+  async function loadModelList() {
+    if (settingsStatus) {
+      settingsStatus.textContent = 'Загружаю модели…';
+      settingsStatus.className = 'status';
+    }
+    try {
+      const baseUrl = (inBaseUrl ? inBaseUrl.value.trim() : '') || settings.baseUrl;
+      const apiKey = inApiKey ? inApiKey.value.trim() : '';
+      if (!baseUrl) throw new Error('Укажи Base URL');
+      const list = await Models.fetchModels(baseUrl, apiKey);
+      const merged = Models.mergeWithCache(baseUrl, list);
+      if (inModel) {
+        inModel.innerHTML = '';
+        merged.forEach(function (m) {
+          var o = document.createElement('option');
+          o.value = m.id; o.textContent = m.label;
+          if (m.id === settings.model) o.selected = true;
+          inModel.appendChild(o);
+        });
+        if (!inModel.value && merged[0]) inModel.value = merged[0].id;
+      }
+      if (settingsStatus) {
+        settingsStatus.textContent = merged.length
+          ? 'OK, моделей: ' + merged.length
+          : 'Список пуст — проверь ключ/URL';
+        settingsStatus.className = 'status' + (merged.length ? ' ok' : ' err');
+      }
+      refreshModelBadge();
+    } catch (e) {
+      if (settingsStatus) {
+        settingsStatus.textContent = 'Ошибка: ' + (e.message || e);
+        settingsStatus.className = 'status err';
+      }
     }
   }
 
@@ -998,6 +1046,30 @@
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-save').addEventListener('click', saveSettings);
   $('#btn-test').addEventListener('click', testConnection);
+  const loadModelsBtn = $('#btn-load-models');
+  if (loadModelsBtn) loadModelsBtn.addEventListener('click', loadModelList);
+  // Чипы быстрой настройки провайдера: подставляют Base URL и модель
+  document.querySelectorAll('.quick-models .chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const base = chip.getAttribute('data-base') || '';
+      const model = chip.getAttribute('data-model') || '';
+      if (inBaseUrl && base) inBaseUrl.value = base;
+      if (inModel && model) {
+        if (![...inModel.options].some(o => o.value === model)) {
+          const o = document.createElement('option');
+          o.value = model; o.textContent = model;
+          inModel.appendChild(o);
+        }
+        inModel.value = model;
+      }
+      const manual = document.getElementById('in-model-manual');
+      if (manual) manual.value = '';
+      if (settingsStatus) {
+        settingsStatus.textContent = 'Подставлено: ' + model + ' — жми ↻ для загрузки списка или Проверить';
+        settingsStatus.className = 'status';
+      }
+    });
+  });
   const memClearBtn = $('#btn-memory-clear');
   if (memClearBtn) memClearBtn.addEventListener('click', () => {
     Settings.clearMemory();
