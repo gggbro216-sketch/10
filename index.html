@@ -92,6 +92,19 @@
 </aside>
 <div id="scrim" class="scrim"></div>
 
+<!-- Нативный диалог (замена prompt/alert/confirm в WebView) -->
+<section id="dialog" class="modal dialog-modal" hidden>
+  <div class="modal-card dialog-card">
+    <h3 id="dialog-title" class="dialog-title" hidden></h3>
+    <p id="dialog-message" class="dialog-message"></p>
+    <input id="dialog-input" type="text" class="dialog-input" hidden autocomplete="off">
+    <div class="modal-actions">
+      <button id="dialog-cancel" class="ghost-btn">Отмена</button>
+      <button id="dialog-ok" class="primary-btn">OK</button>
+    </div>
+  </div>
+</section>
+
 <!-- Настройки -->
 <section id="settings" class="modal">
   <div class="modal-card">

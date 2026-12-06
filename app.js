@@ -28,6 +28,71 @@
   const scrim = $('#scrim');
   const fileListEl = $('#file-list');
 
+  // ---------- Нативный диалог (замена prompt/alert/confirm в WebView) ----------
+  const dlg = $('#dialog');
+  const dlgTitle = $('#dialog-title');
+  const dlgMsg = $('#dialog-message');
+  const dlgInput = $('#dialog-input');
+  const dlgOk = $('#dialog-ok');
+  const dlgCancel = $('#dialog-cancel');
+  let dlgResolve = null;
+
+  function uiDialog(opts) {
+    return new Promise((resolve) => {
+      opts = opts || {};
+      const isPrompt = !!opts.input;
+      const isConfirm = !!opts.confirm;
+      if (dlgTitle) {
+        if (opts.title) { dlgTitle.textContent = opts.title; dlgTitle.hidden = false; }
+        else { dlgTitle.hidden = true; }
+      }
+      if (dlgMsg) dlgMsg.textContent = opts.message || '';
+      if (dlgInput) {
+        if (isPrompt) {
+          dlgInput.hidden = false;
+          dlgInput.value = opts.value || '';
+        } else {
+          dlgInput.hidden = true;
+          dlgInput.value = '';
+        }
+      }
+      if (dlgCancel) dlgCancel.hidden = !(isPrompt || isConfirm);
+      if (dlgOk) dlgOk.textContent = opts.okText || 'OK';
+      dlg.hidden = false;
+      dlgResolve = (val) => {
+        dlg.hidden = true;
+        dlgResolve = null;
+        if (dlg) dlg.classList.remove('open');
+        resolve(val);
+      };
+      setTimeout(() => {
+        if (isPrompt) { dlgInput.focus(); dlgInput.select(); }
+        else if (dlgOk) dlgOk.focus();
+      }, 30);
+    });
+  }
+  function uiPrompt(message, defaultValue, title) {
+    return uiDialog({ message, value: defaultValue || '', title: title || 'Ввод', input: true, confirm: true });
+  }
+  function uiConfirm(message, title) {
+    return uiDialog({ message, title: title || 'Вопрос', confirm: true });
+  }
+  function uiAlert(message, title) {
+    return uiDialog({ message, title: title || 'Готово', confirm: false });
+  }
+  if (dlgOk) dlgOk.addEventListener('click', () => {
+    if (!dlgResolve) return;
+    const v = dlgInput && !dlgInput.hidden ? dlgInput.value : true;
+    dlgResolve(v);
+  });
+  if (dlgCancel) dlgCancel.addEventListener('click', () => {
+    if (dlgResolve) dlgResolve(null);
+  });
+  if (dlgInput) dlgInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); if (dlgOk) dlgOk.click(); }
+    if (e.key === 'Escape') { e.preventDefault(); if (dlgCancel) dlgCancel.click(); }
+  });
+
   const settingsEl = $('#settings');
   const inBaseUrl = $('#in-base-url');
   const inApiKey = $('#in-api-key');
@@ -953,8 +1018,15 @@
       const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
         String(d.getDate()).padStart(2, '0') + '_' + String(d.getHours()).padStart(2, '0') +
         String(d.getMinutes()).padStart(2, '0');
+      const name = 'tokenplan-session-' + stamp + '.json';
+      // Android WebView не умеет a.download — сохраняем через мост (MainActivity.saveFile)
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') {
+        window.AndroidBridge.saveFile(name, json);
+        closeDrawer();
+        return;
+      }
       a.href = url;
-      a.download = 'tokenplan-session-' + stamp + '.json';
+      a.download = name;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
@@ -1086,8 +1158,8 @@
       unzipToVFS(file).then((r) => {
         refreshFileList();
         closeDrawer();
-        alert('Архив распакован: ' + r.added + ' файл(ов)' + (r.failed ? ', пропущено: ' + r.failed : '') + '.');
-      }).catch((e) => alert('Не удалось распаковать ZIP: ' + (e.message || e)));
+        uiAlert('Архив распакован: ' + r.added + ' файл(ов)' + (r.failed ? ', пропущено: ' + r.failed : '') + '.', 'Импорт');
+      }).catch((e) => uiAlert('Не удалось распаковать ZIP: ' + (e.message || e), 'Ошибка'));
       return;
     }
     const isJson = /\.json$/i.test(name) && (!file.type || file.type === '' || /json/i.test(file.type));
@@ -1099,25 +1171,25 @@
           const obj = JSON.parse(text);
           applySession(obj);
           closeDrawer();
-          alert('Сессия восстановлена: ' + history.length + ' сообщений, ' +
-            Object.keys(VFS._all ? VFS._all() : {}).length + ' файлов.');
+          uiAlert('Сессия восстановлена: ' + history.length + ' сообщений, ' +
+            Object.keys(VFS._all ? VFS._all() : {}).length + ' файлов.', 'Импорт');
         } catch (e) {
           // JSON невалидный — сохраняем как обычный файл
           const r = VFS.writeFile(name, text);
-          if (!r || !r.ok) { alert('Импорт не удался: ' + (r && r.error || e.message || e)); return; }
+          if (!r || !r.ok) { uiAlert('Импорт не удался: ' + (r && r.error || e.message || e), 'Ошибка'); return; }
           refreshFileList();
           closeDrawer();
-          alert('JSON не похож на сессию — сохранён как файл: ' + name);
+          uiAlert('JSON не похож на сессию — сохранён как файл: ' + name, 'Импорт');
         }
       } else {
         const r = VFS.writeFile(name, text);
-        if (!r || !r.ok) { alert('Не удалось сохранить: ' + (r && r.error || name)); return; }
+        if (!r || !r.ok) { uiAlert('Не удалось сохранить: ' + (r && r.error || name), 'Ошибка'); return; }
         refreshFileList();
         closeDrawer();
-        alert('Файл добавлен в проект: ' + name + ' (' + text.length + ' симв.)');
+        uiAlert('Файл добавлен в проект: ' + name + ' (' + text.length + ' симв.)', 'Импорт');
       }
     };
-    reader.onerror = () => alert('Не удалось прочитать файл');
+    reader.onerror = () => uiAlert('Не удалось прочитать файл', 'Ошибка');
     reader.readAsText(file);
   }
 
@@ -1209,7 +1281,7 @@
         if (done < pending) return;
         refreshFileList();
         closeDrawer();
-        alert('Импортировано: ' + ok + ' файл(ов)' + (fail ? ', ошибок: ' + fail : '') + '.');
+        uiAlert('Импортировано: ' + ok + ' файл(ов)' + (fail ? ', ошибок: ' + fail : '') + '.', 'Импорт проекта');
         impProjFiles.value = '';
       };
       for (let i = 0; i < list.length; i++) {
@@ -1232,15 +1304,17 @@
     closeDrawer();
   });
 
-  $('#btn-new-file').addEventListener('click', () => {
-    const path = prompt('Имя файла:', 'note.txt');
+  $('#btn-new-file').addEventListener('click', async () => {
+    const path = await uiPrompt('Имя файла в проекте', 'note.txt', 'Новый файл');
     if (!path) return;
     const r = VFS.writeFile(path, '');
-    if (r.ok) refreshFileList();
+    if (r && r.ok) refreshFileList();
+    else uiAlert('Не удалось создать файл: ' + (r && r.error || path), 'Ошибка');
   });
 
-  $('#btn-clear-chat').addEventListener('click', () => {
-    if (!confirm('Начать новый чат? История сообщений будет очищена (файлы останутся).')) return;
+  $('#btn-clear-chat').addEventListener('click', async () => {
+    const yes = await uiConfirm('Начать новый чат? История сообщений будет очищена (файлы останутся).', 'Новый чат');
+    if (!yes) return;
     history = [];
     chatEl.innerHTML = '';
     if (emptyHint) { emptyHint.style.display = ''; chatEl.appendChild(emptyHint); }
@@ -1323,4 +1397,7 @@
     settings = { ...settings, baseUrl: 'mock', apiKey: 'mock', model: 'mock-model' };
     refreshModelBadge();
   }
+  // Экспорт для Android-моста: обработка системной кнопки «Назад».
+  window.closeDrawer = closeDrawer;
+  if (typeof closeSettings === 'function') window.closeSettings = closeSettings;
 })();

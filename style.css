@@ -441,6 +441,65 @@ mark.search-hit.current { background: var(--accent); color: #0f1115; }
 #empty-hint .logo::before { content: "❯ "; }
 
 /* Drawer (боковая панель) */
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+  z-index: 40;
+}
+.scrim.show { opacity: 1; pointer-events: auto; }
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--accent);
+}
+.drawer-head span::before { content: "❯ "; }
+.file-list {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.file-list .none {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.file-item:last-child { border-bottom: none; }
+.file-item:active { background: var(--bg-3); }
+.file-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .size { color: var(--muted); font-size: 11px; flex: 0 0 auto; }
+.drawer-foot {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.drawer-foot .ghost-btn { width: 100%; padding: 8px 6px; font-size: 12px; }
 #drawer {
   position: fixed;
   top: 0; right: 0; bottom: 0;
@@ -627,3 +686,23 @@ mark.search-hit.current { background: var(--accent); color: #0f1115; }
 
 /* Утилиты */
 [hidden] { display: none !important; }
+
+/* Нативный диалог */
+.dialog-modal { z-index: 200; }
+.dialog-card { max-width: 90vw; width: min(90vw, 360px); }
+.dialog-title { margin: 0 0 6px; font-size: 14px; color: var(--accent); }
+.dialog-title::before { content: "❯ "; }
+.dialog-message { margin: 0 0 10px; font-size: 13px; color: var(--text); line-height: 1.5; word-break: break-word; }
+.dialog-input {
+  width: 100%;
+  margin-bottom: 10px;
+  background: var(--bg-3);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.dialog-input:focus { outline: none; border-color: var(--accent-dim); }
+
