@@ -1024,19 +1024,97 @@
     if (inMemory && window.Settings) inMemory.value = Settings.loadMemory();
   }
 
+  // ---------- Мини-ZIP: распаковка встроенными средствами (без библиотек) ----------
+  // Читает central directory, поддерживает метод store (0) и deflate (8) через DecompressionStream.
+  async function unzipToVFS(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    function u16(o) { return buf[o] | (buf[o + 1] << 8); }
+    function u32(o) { return (buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16) | (buf[o + 3] << 24)) >>> 0; }
+    // Найти End Of Central Directory (EOCD): сигнатура 0x06054b50
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65558); i--) {
+      if (buf[i] === 0x50 && buf[i + 1] === 0x4b && buf[i + 2] === 0x05 && buf[i + 3] === 0x06) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Не ZIP-архив');
+    const count = u16(eocd + 10);
+    let off = u32(eocd + 16);
+    let added = 0, failed = 0;
+    for (let n = 0; n < count; n++) {
+      if (u32(off) !== 0x02014b50) break;
+      const method = u16(off + 10);
+      const compSize = u32(off + 20);
+      const nameLen = u16(off + 28);
+      const extraLen = u16(off + 30);
+      const commentLen = u16(off + 32);
+      const localOff = u32(off + 42);
+      const nameBytes = buf.subarray(off + 46, off + 46 + nameLen);
+      const name = new TextDecoder('utf-8').decode(nameBytes);
+      // Пропускаем папки и метаданные
+      if (name.endsWith('/') || name.startsWith('__MACOSX/') || /(^|\/)\.DS_Store$/.test(name)) {
+        off += 46 + nameLen + extraLen + commentLen;
+        continue;
+      }
+      // Локальный заголовок: смещение данных = localOff + 30 + имя_локальное + extra_локальное
+      const lNameLen = u16(localOff + 26);
+      const lExtraLen = u16(localOff + 28);
+      const dataStart = localOff + 30 + lNameLen + lExtraLen;
+      const comp = buf.subarray(dataStart, dataStart + compSize);
+      let raw;
+      if (method === 0) {
+        raw = comp;
+      } else if (method === 8) {
+        if (typeof DecompressionStream === 'undefined') { failed++; off += 46 + nameLen + extraLen + commentLen; continue; }
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([comp]).stream().pipeThrough(ds);
+        raw = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else {
+        failed++; off += 46 + nameLen + extraLen + commentLen; continue;
+      }
+      const text = new TextDecoder('utf-8').decode(raw);
+      const r = VFS.writeFile(name, text);
+      if (r && r.ok) added++; else failed++;
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return { ok: added > 0, added, failed };
+  }
+
   function importSessionFromFile(file) {
     if (!file) return;
+    const name = (file.name || 'import.bin').replace(/^.*?[\\/]/, '');
+    // ZIP-архив — распаковываем в проект
+    if (/\.zip$/i.test(name)) {
+      unzipToVFS(file).then((r) => {
+        refreshFileList();
+        closeDrawer();
+        alert('Архив распакован: ' + r.added + ' файл(ов)' + (r.failed ? ', пропущено: ' + r.failed : '') + '.');
+      }).catch((e) => alert('Не удалось распаковать ZIP: ' + (e.message || e)));
+      return;
+    }
+    const isJson = /\.json$/i.test(name) && (!file.type || file.type === '' || /json/i.test(file.type));
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const text = String(reader.result || '');
-        const obj = JSON.parse(text);
-        applySession(obj);
+      const text = String(reader.result || '');
+      if (isJson) {
+        try {
+          const obj = JSON.parse(text);
+          applySession(obj);
+          closeDrawer();
+          alert('Сессия восстановлена: ' + history.length + ' сообщений, ' +
+            Object.keys(VFS._all ? VFS._all() : {}).length + ' файлов.');
+        } catch (e) {
+          // JSON невалидный — сохраняем как обычный файл
+          const r = VFS.writeFile(name, text);
+          if (!r || !r.ok) { alert('Импорт не удался: ' + (r && r.error || e.message || e)); return; }
+          refreshFileList();
+          closeDrawer();
+          alert('JSON не похож на сессию — сохранён как файл: ' + name);
+        }
+      } else {
+        const r = VFS.writeFile(name, text);
+        if (!r || !r.ok) { alert('Не удалось сохранить: ' + (r && r.error || name)); return; }
+        refreshFileList();
         closeDrawer();
-        alert('Сессия восстановлена: ' + history.length + ' сообщений, ' +
-          Object.keys(VFS._all ? VFS._all() : {}).length + ' файлов.');
-      } catch (e) {
-        alert('Импорт не удался: ' + (e.message || e));
+        alert('Файл добавлен в проект: ' + name + ' (' + text.length + ' симв.)');
       }
     };
     reader.onerror = () => alert('Не удалось прочитать файл');
@@ -1113,6 +1191,39 @@
       const f = impFile.files && impFile.files[0];
       importSessionFromFile(f);
       impFile.value = '';
+    });
+  }
+  // Импорт проекта из нескольких файлов: разложить в VFS с сохранением относительных путей.
+  const impProjBtn = $('#btn-import-project');
+  const impProjFiles = $('#import-project-files');
+  if (impProjBtn && impProjFiles) {
+    impProjBtn.addEventListener('click', () => impProjFiles.click());
+    impProjFiles.addEventListener('change', () => {
+      const list = impProjFiles.files || [];
+      if (!list.length) { impProjFiles.value = ''; return; }
+      let ok = 0, fail = 0;
+      const pending = list.length;
+      let done = 0;
+      const finish = () => {
+        done++;
+        if (done < pending) return;
+        refreshFileList();
+        closeDrawer();
+        alert('Импортировано: ' + ok + ' файл(ов)' + (fail ? ', ошибок: ' + fail : '') + '.');
+        impProjFiles.value = '';
+      };
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        const relPath = (f.webkitRelativePath || f.name || 'file_' + i).replace(/^.*?[\\/]/, '');
+        const reader = new FileReader();
+        reader.onload = () => {
+          const r = VFS.writeFile(relPath, String(reader.result || ''));
+          if (r && r.ok) ok++; else fail++;
+          finish();
+        };
+        reader.onerror = () => { fail++; finish(); };
+        reader.readAsText(f);
+      }
     });
   }
   // Публичный API для тестов
