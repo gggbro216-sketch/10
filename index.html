@@ -81,11 +81,11 @@
   </div>
   <div id="file-list" class="file-list"></div>
   <div class="drawer-foot">
-    <button id="btn-new-file" class="ghost-btn">+ Файл</button>
-    <button id="btn-clear-chat" class="ghost-btn">Новый чат</button>
-    <button id="btn-export-session" class="ghost-btn">⤓ Экспорт</button>
-    <button id="btn-import-session" class="ghost-btn">⤒ Импорт</button>
-    <button id="btn-import-project" class="ghost-btn">📁 Проект</button>
+    <button id="btn-new-file" class="ghost-btn"><span class="ico">＋</span><span>Новый файл</span></button>
+    <button id="btn-clear-chat" class="ghost-btn"><span class="ico">✦</span><span>Новый чат</span></button>
+    <button id="btn-import-project" class="ghost-btn"><span class="ico">📁</span><span>Загрузить проект</span></button>
+    <button id="btn-import-session" class="ghost-btn"><span class="ico">⤒</span><span>Импорт сессии</span></button>
+    <button id="btn-export-session" class="ghost-btn"><span class="ico">⤓</span><span>Экспорт сессии</span></button>
     <input type="file" id="import-file" accept=".json,.zip,application/json,application/zip" hidden>
     <input type="file" id="import-project-files" multiple hidden>
   </div>
@@ -108,70 +108,84 @@
 <!-- Настройки -->
 <section id="settings" class="modal">
   <div class="modal-card">
-    <h3>Настройки модели</h3>
+    <h3>Настройки</h3>
 
-    <label>Провайдер
-      <select id="in-provider"></select>
-    </label>
-    <label>Base URL
-      <input id="in-base-url" type="url" placeholder="https://api.openai.com/v1" autocomplete="off">
-    </label>
-    <label>API ключ
-      <input id="in-api-key" type="password" placeholder="sk-…" autocomplete="off">
-    </label>
-    <label>Модель
-      <div class="model-row">
-        <select id="in-model"></select>
-        <button type="button" id="btn-load-models" class="ghost-btn" title="Загрузить список моделей">↻</button>
+    <details class="settings-group" open>
+      <summary>🔌 Подключение</summary>
+      <div class="settings-body">
+        <label>Провайдер
+          <select id="in-provider"></select>
+        </label>
+        <label>Base URL
+          <input id="in-base-url" type="url" placeholder="https://api.openai.com/v1" autocomplete="off">
+        </label>
+        <label>API ключ
+          <input id="in-api-key" type="password" placeholder="sk-…" autocomplete="off">
+        </label>
+        <label>Модель
+          <div class="model-row">
+            <select id="in-model"></select>
+            <button type="button" id="btn-load-models" class="ghost-btn" title="Загрузить список моделей">↻</button>
+          </div>
+          <input id="in-model-manual" type="text" placeholder="…или впиши вручную" autocomplete="off">
+        </label>
+        <div class="quick-models">
+          <button class="chip" data-base="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
+          <button class="chip" data-base="https://openrouter.ai/api/v1" data-model="anthropic/claude-sonnet-4">OpenRouter</button>
+          <button class="chip" data-base="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
+          <button class="chip" data-base="http://localhost:1234/v1" data-model="local-model">LM Studio</button>
+        </div>
       </div>
-      <input id="in-model-manual" type="text" placeholder="…или впиши вручную" autocomplete="off">
-    </label>
+    </details>
 
-    <div class="quick-models">
-      <button class="chip" data-base="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
-      <button class="chip" data-base="https://openrouter.ai/api/v1" data-model="anthropic/claude-sonnet-4">OpenRouter</button>
-      <button class="chip" data-base="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
-      <button class="chip" data-base="http://localhost:1234/v1" data-model="local-model">LM Studio</button>
-    </div>
+    <details class="settings-group">
+      <summary>🎛 Генерация и reasoning</summary>
+      <div class="settings-body">
+        <label>Температура
+          <input id="in-temp" type="number" min="0" max="2" step="0.1" value="0.3">
+        </label>
+        <label>Уровень рассуждений
+          <select id="in-effort">
+            <option value="off">off — выключено</option>
+            <option value="low">low — кратко</option>
+            <option value="medium">medium — баланс</option>
+            <option value="high">high — глубоко</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="in-show-reasoning">
+          Показывать размышления модели
+        </label>
+        <label>Профиль задачи
+          <select id="in-profile">
+            <option value="general">Обычный</option>
+            <option value="coding">Кодовый</option>
+            <option value="reviewer">Ревьюер</option>
+            <option value="brief">Краткий</option>
+          </select>
+        </label>
+        <div class="memory-hint">Профиль меняет системную подсказку агента.</div>
+      </div>
+    </details>
 
-    <label>Температура
-      <input id="in-temp" type="number" min="0" max="2" step="0.1" value="0.3">
-    </label>
+    <details class="settings-group">
+      <summary>🧠 Память проекта</summary>
+      <div class="settings-body">
+        <textarea id="in-memory" rows="5" placeholder="Например: проект — игра на canvas; все файлы в корне; стиль тёмный…" style="resize:vertical"></textarea>
+        <div class="memory-hint">
+          Факты о проекте, которые агент будет видеть в каждом новом чате.
+          <button id="btn-memory-clear" class="ghost-btn" type="button">Очистить</button>
+        </div>
+      </div>
+    </details>
 
-    <label>Уровень рассуждений
-      <select id="in-effort">
-        <option value="off">off — выключено</option>
-        <option value="low">low — кратко</option>
-        <option value="medium">medium — баланс</option>
-        <option value="high">high — глубоко</option>
-      </select>
-    </label>
-    <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text-dim)">
-      <input type="checkbox" id="in-show-reasoning" style="width:auto">
-      Показывать размышления модели
-    </label>
-    <label>Профиль задачи
-      <select id="in-profile">
-        <option value="general">Обычный</option>
-        <option value="coding">Кодовый</option>
-        <option value="reviewer">Ревьюер</option>
-        <option value="brief">Краткий</option>
-      </select>
-    </label>
-    <div class="memory-hint">Профиль меняет системную подсказку агента.</div>
-
-    <label>Свои инструменты (JS)
-      <textarea id="in-custom-tools" rows="6" spellcheck="false" style="font-family:monospace;font-size:12px;resize:vertical" placeholder='[{"name":"now","description":"Текущее время","params":"{}","code":"return new Date().toISOString();"}]'></textarea>
-    </label>
-    <div class="memory-hint">JSON-массив. Поля: name, description, params (JSON-схема), code (тело функции, где доступны args и VFS).</div>
-
-    <label>Память проекта
-      <textarea id="in-memory" rows="5" placeholder="Например: проект — игра на canvas; все файлы в корне; стиль тёмный…" style="resize:vertical"></textarea>
-    </label>
-    <div class="memory-hint">
-      Факты о проекте, которые агент будет видеть в каждом новом чате.
-      <button id="btn-memory-clear" class="ghost-btn" type="button">Очистить</button>
-    </div>
+    <details class="settings-group">
+      <summary>⚙ Свои инструменты</summary>
+      <div class="settings-body">
+        <textarea id="in-custom-tools" rows="6" spellcheck="false" class="mono-area" placeholder='[{"name":"now","description":"Текущее время","params":"{}","code":"return new Date().toISOString();"}]'></textarea>
+        <div class="memory-hint">JSON-массив. Поля: name, description, params (JSON-схема), code (тело функции, где доступны args и VFS).</div>
+      </div>
+    </details>
 
     <div id="settings-status" class="status"></div>
 
