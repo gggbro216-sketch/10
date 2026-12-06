@@ -28,9 +28,19 @@
   </div>
 </main>
 
-<footer class="composer">
-  <textarea id="input" rows="1" placeholder="Что сделаем? Опиши задачу…"></textarea>
-  <button id="btn-send" class="send-btn" title="Отправить">➤</button>
+<footer class="composer-wrap">
+  <div id="progress" class="progress" hidden>
+    <span class="progress-dot"></span>
+    <span id="progress-text" class="progress-text">шаг 1</span>
+    <span id="progress-tool" class="progress-tool"></span>
+  </div>
+  <div id="typing" class="typing" hidden aria-live="polite">
+    <span></span><span></span><span></span><em>печатаю…</em>
+  </div>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="Что сделаем? Опиши задачу…"></textarea>
+    <button id="btn-send" class="send-btn" title="Отправить">➤</button>
+  </div>
 </footer>
 
 <!-- Панель файлов -->

@@ -7,6 +7,10 @@
   const sendBtn = $('#btn-send');
   const emptyHint = $('#empty-hint');
   const modelBadge = $('#model-badge');
+  const progress = $('#progress');
+  const progressText = $('#progress-text');
+  const progressTool = $('#progress-tool');
+  const typingEl = $('#typing');
 
   const drawer = $('#drawer');
   const scrim = $('#scrim');
@@ -100,6 +104,18 @@
     html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
     return html;
   }
+
+  // Прогресс-стрип: «шаг N» + текущий инструмент
+  function showProgress() { progress.hidden = false; }
+  function hideProgress() { progress.hidden = true; progressTool.textContent = ''; setToolState(null); }
+  function setToolState(state) {
+    // state: null | {name, phase:'run'|'done'|'err'}
+    if (!state) { progressTool.className = 'progress-tool'; return; }
+    progressTool.textContent = (state.phase === 'run' ? '→ ' : state.phase === 'err' ? '✗ ' : '✓ ') + state.name;
+    progressTool.className = 'progress-tool ' + state.phase;
+  }
+  function setTurn(turn) { progressText.textContent = 'шаг ' + turn; }
+  function showTyping(on) { typingEl.hidden = !on; }
 
   function hideHint() {
     if (emptyHint) emptyHint.style.display = 'none';
@@ -253,6 +269,9 @@
     sendBtn.classList.add('stop');
     sendBtn.textContent = '■';
     currentAbort = new AbortController();
+    showProgress();
+    setTurn(1);
+    showTyping(false);
 
     let assistant = null;
     let toolBlocks = [];
@@ -265,19 +284,34 @@
         userText: text,
         abortSignal: currentAbort.signal,
         hooks: {
+          onTurn: (turn) => { setTurn(turn); showTyping(true); },
+          onCompress: (info) => {
+            if (info && info.original > info.after) {
+              setToolState(null);
+              progressTool.textContent = '🗜 сжато ' + info.original + '→' + info.after;
+              progressTool.className = 'progress-tool comp';
+              setTimeout(() => { if (progressTool.classList.contains('comp')) setToolState(null); }, 2500);
+            }
+          },
           onAssistantDelta: (chunk) => {
+            showTyping(false);
             if (!assistant) assistant = addAssistantMessage();
             assistant.append(chunk);
           },
           onToolStart: (name, args) => {
             // Перед tool call — фиксируем предыдущий текстовый блок
+            showTyping(false);
+            setToolState({ name, phase: 'run' });
             assistant = null;
             toolBlocks.push({ name, el: addToolBlock(name, args) });
           },
           onToolEnd: (name, result) => {
             const b = toolBlocks[toolBlocks.length - 1];
+            const ok = !(result && result.ok === false) && !(result && result.error);
+            setToolState({ name, phase: ok ? 'done' : 'err' });
             if (!b) return;
             b.el.classList.add('done');
+            if (!ok) b.el.classList.add('err');
             const body = b.el.querySelector('.tool-body');
             body.textContent = formatToolResult(result);
             // Для многострочных результатов раскрываем, для коротких — оставляем свёрнутыми
@@ -313,6 +347,8 @@
       sendBtn.classList.remove('stop');
       sendBtn.textContent = '➤';
       currentAbort = null;
+      showTyping(false);
+      hideProgress();
       refreshFileList();
       scrollToBottom();
     }

@@ -168,15 +168,98 @@ body {
 }
 .tool.collapsed .tool-body { display: none; }
 
+/* Composer wrap + прогресс-стрип */
+.composer-wrap {
+  flex: 0 0 auto;
+  background: var(--bg-2);
+  border-top: 1px solid var(--border);
+}
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 0;
+  font-size: 12px;
+  color: var(--muted);
+  animation: fadeSlide .2s ease;
+}
+.progress[hidden] { display: none; }
+.progress-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+  flex: 0 0 auto;
+}
+.progress-text { font-variant-numeric: tabular-nums; }
+.progress-tool {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent-2);
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color .2s;
+}
+.progress-tool.done { color: var(--ok); }
+.progress-tool.err { color: var(--err); }
+.progress-tool.comp { color: var(--muted); }
+
+/* Индикатор «печатаю…» */
+.typing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 14px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.typing[hidden] { display: none; }
+.typing span {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: .4;
+  animation: bounce 1.2s ease-in-out infinite;
+}
+.typing span:nth-child(2) { animation-delay: .15s; }
+.typing span:nth-child(3) { animation-delay: .3s; }
+.typing em { font-style: normal; margin-left: 4px; }
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: .55; }
+}
+@keyframes bounce {
+  0%, 60%, 100% { opacity: .4; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes fadeSlide {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Плавное появление сообщений и tool-блоков */
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(6px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.msg, .tool { animation: msgIn .18s ease-out; }
+.tool.err .tool-head .dot { background: var(--err); }
+
+@media (prefers-reduced-motion: reduce) {
+  .msg, .tool, .progress { animation: none; }
+  .progress-dot, .typing span { animation: none; opacity: .8; }
+}
+
 /* Composer */
 .composer {
-  flex: 0 0 auto;
   display: flex;
   gap: 8px;
   align-items: flex-end;
   padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px);
-  background: var(--bg-2);
-  border-top: 1px solid var(--border);
 }
 #input {
   flex: 1;
