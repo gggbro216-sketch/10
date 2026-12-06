@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d2433">
+<title>TokenPlan Code</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+</head>
+<body>
+
+<header class="topbar">
+  <button id="btn-files" class="icon-btn" title="Файлы">☰</button>
+  <div class="title-block">
+    <div class="title">TokenPlan Code</div>
+    <div id="model-badge" class="badge">не настроено</div>
+  </div>
+  <button id="btn-settings" class="icon-btn" title="Настройки">⚙</button>
+</header>
+
+<main id="chat" class="chat">
+  <div class="empty-hint" id="empty-hint">
+    <h2>Привет, я агент</h2>
+    <p>Настрой модель в ⚙ и напиши задачу — я читаю и пишу файлы, ищу по проекту и запускаю JS-код.</p>
+  </div>
+</main>
+
+<footer class="composer">
+  <textarea id="input" rows="1" placeholder="Что сделаем? Опиши задачу…"></textarea>
+  <button id="btn-send" class="send-btn" title="Отправить">➤</button>
+</footer>
+
+<!-- Панель файлов -->
+<aside id="drawer" class="drawer">
+  <div class="drawer-head">
+    <span>Проект</span>
+    <button id="btn-drawer-close" class="icon-btn">✕</button>
+  </div>
+  <div id="file-list" class="file-list"></div>
+  <div class="drawer-foot">
+    <button id="btn-new-file" class="ghost-btn">+ Файл</button>
+    <button id="btn-clear-chat" class="ghost-btn">Новый чат</button>
+  </div>
+</aside>
+<div id="scrim" class="scrim"></div>
+
+<!-- Настройки -->
+<section id="settings" class="modal">
+  <div class="modal-card">
+    <h3>Настройки модели</h3>
+
+    <label>Base URL
+      <input id="in-base-url" type="url" placeholder="https://api.openai.com/v1" autocomplete="off">
+    </label>
+
+    <label>API ключ
+      <input id="in-api-key" type="password" placeholder="sk-…" autocomplete="off">
+    </label>
+
+    <label>Модель
+      <input id="in-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" list="model-list">
+      <datalist id="model-list"></datalist>
+    </label>
+
+    <div class="quick-models">
+      <button class="chip" data-base="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
+      <button class="chip" data-base="https://openrouter.ai/api/v1" data-model="anthropic/claude-sonnet-4">OpenRouter</button>
+      <button class="chip" data-base="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
+      <button class="chip" data-base="http://localhost:1234/v1" data-model="local-model">LM Studio</button>
+    </div>
+
+    <label>Температура
+      <input id="in-temp" type="number" min="0" max="2" step="0.1" value="0.3">
+    </label>
+
+    <div id="settings-status" class="status"></div>
+
+    <div class="modal-actions">
+      <button id="btn-test" class="ghost-btn">Проверить</button>
+      <button id="btn-save" class="primary-btn">Сохранить</button>
+    </div>
+  </div>
+</section>
+
+<script src="settings.js"></script>
+<script src="tools.js"></script>
+<script src="api.js"></script>
+<script src="agent.js"></script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
