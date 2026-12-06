@@ -11,6 +11,18 @@
   const progressText = $('#progress-text');
   const progressTool = $('#progress-tool');
   const typingEl = $('#typing');
+  const planPanel = $('#plan-panel');
+  const planStepsEl = $('#plan-steps');
+  const planToggleBtn = $('#btn-plan-toggle');
+
+  const searchBar = $('#search-bar');
+  const searchInput = $('#search-input');
+  const searchCount = $('#search-count');
+  const btnSearch = $('#btn-search');
+  const searchPrev = $('#search-prev');
+  const searchNext = $('#search-next');
+  const searchClose = $('#search-close');
+  const tokenCounter = $('#token-counter');
 
   const drawer = $('#drawer');
   const scrim = $('#scrim');
@@ -21,6 +33,9 @@
   const inApiKey = $('#in-api-key');
   const inModel = $('#in-model');
   const inTemp = $('#in-temp');
+  const inProfile = $('#in-profile');
+  const inCustomTools = $('#in-custom-tools');
+  const inMemory = $('#in-memory');
   const modelListEl = $('#model-list');
   const settingsStatus = $('#settings-status');
 
@@ -33,23 +48,111 @@
   let settings = Settings.load();
 
   function refreshModelBadge() {
-    if (!settings.apiKey || !settings.model) {
-      modelBadge.textContent = 'не настроено';
-      modelBadge.classList.remove('ok');
-    } else {
-      modelBadge.textContent = settings.model;
-      modelBadge.classList.add('ok');
+    var s = Settings.load();
+    var badge = document.getElementById('model-badge');
+    if (badge) {
+      badge.textContent = s.model || 'модель';
+      badge.hidden = !s.model;
     }
+    var qm = document.getElementById('quick-model');
+    if (qm) {
+      var cached = (window.Models && Models.cachedModels(s.baseUrl)) || [];
+      var ids = cached.map(function (m) { return m.id; });
+      if (s.model && ids.indexOf(s.model) < 0) ids.unshift(s.model);
+      if (!ids.length && s.model) ids = [s.model];
+      qm.innerHTML = '';
+      if (!ids.length) {
+        var o0 = document.createElement('option');
+        o0.value = ''; o0.textContent = '— модель —';
+        qm.appendChild(o0);
+      }
+      ids.forEach(function (id) {
+        var o = document.createElement('option');
+        o.value = id; o.textContent = id;
+        if (id === s.model) o.selected = true;
+        qm.appendChild(o);
+      });
+    }
+    var qe = document.getElementById('quick-effort');
+    if (qe) qe.value = s.reasoningEffort || 'medium';
+  }
+
+  // Заполняет быстрые селекторы модели и effort в topbar
+  function refreshQuickSelectors() {
+    var s = Settings.load();
+    var qm = document.getElementById('quick-model');
+    var qe = document.getElementById('quick-effort');
+    if (qm) {
+      var cached = (window.Models && Models.cachedModels(s.baseUrl)) || [];
+      var ids = cached.map(function (m) { return m.id; });
+      if (s.model && ids.indexOf(s.model) < 0) ids.unshift(s.model);
+      if (!ids.length) ids = s.model ? [s.model] : [];
+      qm.innerHTML = '';
+      if (!ids.length) {
+        var o0 = document.createElement('option');
+        o0.value = ''; o0.textContent = '— модель —';
+        qm.appendChild(o0);
+      }
+      for (var i = 0; i < ids.length; i++) {
+        var o = document.createElement('option');
+        o.value = ids[i]; o.textContent = ids[i];
+        if (ids[i] === s.model) o.selected = true;
+        qm.appendChild(o);
+      }
+    }
+    if (qe) qe.value = s.reasoningEffort || 'medium';
   }
 
   function openSettings() {
-    inBaseUrl.value = settings.baseUrl || '';
-    inApiKey.value = settings.apiKey || '';
-    inModel.value = settings.model || '';
-    inTemp.value = settings.temperature != null ? settings.temperature : 0.3;
-    settingsStatus.textContent = '';
-    settingsStatus.className = 'status';
-    settingsEl.classList.add('open');
+    var s = Settings.load();
+    var sel = document.getElementById('in-provider');
+    if (sel && window.Models) {
+      sel.innerHTML = '';
+      Models.getProviders().forEach(function (p) {
+        var o = document.createElement('option');
+        o.value = p.id; o.textContent = p.label;
+        sel.appendChild(o);
+      });
+    }
+    if (sel) sel.value = s.provider || 'openai';
+    document.getElementById('in-base-url').value = s.baseUrl || '';
+    document.getElementById('in-api-key').value = s.apiKey || '';
+    document.getElementById('in-temp').value = s.temperature;
+    document.getElementById('in-profile').value = s.profile || 'general';
+    var eff = document.getElementById('in-effort');
+    if (eff) eff.value = s.reasoningEffort || 'medium';
+    var sr = document.getElementById('in-show-reasoning');
+    if (sr) sr.checked = s.showReasoning !== false;
+    var msel = document.getElementById('in-model');
+    if (msel) {
+      msel.innerHTML = '';
+      var cached = window.Models ? Models.cachedModels(s.baseUrl) : null;
+      if (cached && cached.length) {
+        cached.forEach(function (m) {
+          var o = document.createElement('option');
+          o.value = m.id; o.textContent = m.label;
+          if (m.id === s.model) o.selected = true;
+          msel.appendChild(o);
+        });
+      } else {
+        var o0 = document.createElement('option');
+        o0.value = s.model || ''; o0.textContent = s.model || '— нажми ↻ —';
+        msel.appendChild(o0);
+      }
+    }
+    var mm = document.getElementById('in-model-manual');
+    if (mm) mm.value = '';
+    var mt = document.getElementById('in-memory');
+    if (mt) mt.value = Settings.loadMemory();
+    var ct = document.getElementById('in-custom-tools');
+    if (ct) {
+      var list = Settings.loadCustomTools();
+      ct.value = list.length ? JSON.stringify(list, null, 2) : '';
+    }
+    var st = document.getElementById('settings-status');
+    if (st) { st.textContent = ''; st.className = 'status'; }
+    var modal = document.getElementById('settings');
+    if (modal) modal.classList.add('open');
   }
 
   async function testConnection() {
@@ -75,14 +178,41 @@
   }
 
   function saveSettings() {
-    settings = Settings.save({
-      baseUrl: inBaseUrl.value,
-      apiKey: inApiKey.value,
-      model: inModel.value,
-      temperature: inTemp.value
-    });
+    var manual = document.getElementById('in-model-manual');
+    var msel = document.getElementById('in-model');
+    var model = (manual && manual.value.trim()) || (msel ? msel.value : '') || '';
+    var eff = document.getElementById('in-effort');
+    var sr = document.getElementById('in-show-reasoning');
+    var input = {
+      provider: (document.getElementById('in-provider') || {}).value || 'openai',
+      baseUrl: document.getElementById('in-base-url').value,
+      apiKey: document.getElementById('in-api-key').value,
+      model: model,
+      temperature: document.getElementById('in-temp').value,
+      profile: document.getElementById('in-profile').value,
+      reasoningEffort: eff ? eff.value : 'medium',
+      showReasoning: sr ? sr.checked : true
+    };
+    var saved = Settings.save(input);
     refreshModelBadge();
-    settingsEl.classList.remove('open');
+    var ct = document.getElementById('in-custom-tools');
+    if (ct) {
+      try {
+        var parsed = ct.value.trim() ? JSON.parse(ct.value) : [];
+        Settings.saveCustomTools(parsed);
+      } catch (e) {
+        var st = document.getElementById('settings-status');
+        if (st) { st.textContent = '✗ Ошибка JSON: ' + e.message; st.className = 'status err'; }
+        return saved;
+      }
+    }
+    var mt = document.getElementById('in-memory');
+    if (mt) Settings.saveMemory(mt.value);
+    var modal = document.getElementById('settings');
+    if (modal) modal.classList.remove('open');
+    var st2 = document.getElementById('settings-status');
+    if (st2) { st2.textContent = '✓ Сохранено'; st2.className = 'status ok'; }
+    return saved;
   }
 
   // ---------- Утилиты рендера ----------
@@ -117,8 +247,56 @@
   function setTurn(turn) { progressText.textContent = 'шаг ' + turn; }
   function showTyping(on) { typingEl.hidden = !on; }
 
+  // ---------- Панель плана (plan_steps) ----------
+  let planCollapsed = false;
+  function renderPlan(plan) {
+    if (!plan || !plan.steps || !plan.steps.length) {
+      planPanel.hidden = true;
+      planStepsEl.innerHTML = '';
+      return;
+    }
+    planPanel.hidden = false;
+    planPanel.classList.toggle('done', plan.status === 'done');
+    planStepsEl.classList.toggle('hidden', planCollapsed);
+    planToggleBtn.textContent = planCollapsed ? '+' : '−';
+    planStepsEl.innerHTML = plan.steps.map((s, i) => {
+      const done = plan.status === 'done' || i < plan.index;
+      const cur = !done && i === plan.index;
+      const cls = done ? 'step done' : cur ? 'step cur' : 'step';
+      const mark = done ? '✓' : cur ? '→' : '·';
+      return '<li class="' + cls + '"><span class="mk">' + mark + '</span><span class="txt">' + escapeHtml(s) + '</span></li>';
+    }).join('');
+    if (plan.note) {
+      planStepsEl.innerHTML += '<li class="note">' + escapeHtml(plan.note) + '</li>';
+    }
+  }
+  if (planToggleBtn) {
+    planToggleBtn.addEventListener('click', () => {
+      planCollapsed = !planCollapsed;
+      planStepsEl.classList.toggle('hidden', planCollapsed);
+      planToggleBtn.textContent = planCollapsed ? '+' : '−';
+    });
+  }
+
   function hideHint() {
     if (emptyHint) emptyHint.style.display = 'none';
+  }
+
+  // ---------- Счётчик токенов (приблизительно) ----------
+  // грубая оценка: ~4 символа на токен + 4 токена накладных расходов на сообщение
+  function countTokens(arr) {
+    let total = 0;
+    (arr || []).forEach((m) => {
+      const c = m && m.content ? String(m.content) : '';
+      total += Math.ceil(c.length / 4) + 4;
+    });
+    return total;
+  }
+
+  function updateTokenCounter() {
+    if (!tokenCounter) return;
+    const n = countTokens(history);
+    tokenCounter.textContent = '~' + n.toLocaleString('ru-RU') + ' токенов';
   }
 
   function scrollToBottom() {
@@ -135,30 +313,49 @@
     return el;
   }
 
-  function addAssistantMessage() {
-    hideHint();
+  function addAssistantMessage(histIndex) {
     const el = document.createElement('div');
-    el.className = 'msg msg-assistant';
-    el._raw = '';
+    el.className = 'msg assistant';
+    const role = document.createElement('div');
+    role.className = 'role';
+    role.textContent = 'assistant';
+    const body = document.createElement('div');
+    body.className = 'body';
+    el.appendChild(role);
+    el.appendChild(body);
     chatEl.appendChild(el);
     scrollToBottom();
-    return {
-      el,
-      append(chunk) {
-        el._raw += chunk;
-        el.innerHTML = renderMarkdown(el._raw);
+    let acc = '';
+    const api = {
+      el: el,
+      append: function (chunk) {
+        acc += chunk;
+        body.innerHTML = renderMarkdown(acc);
         scrollToBottom();
       },
-      finalize() {
-        el.innerHTML = renderMarkdown(el._raw);
-        scrollToBottom();
+      finalize: function () {
+        body.innerHTML = renderMarkdown(acc);
+        if (!el.querySelector('.copy-btn')) {
+          const cp = document.createElement('button');
+          cp.className = 'copy-btn';
+          cp.textContent = 'копировать';
+          cp.onclick = function () {
+            navigator.clipboard.writeText(body.textContent || '').then(function () {
+              cp.textContent = '✓ скопировано';
+              cp.classList.add('copied');
+              setTimeout(function () { cp.textContent = 'копировать'; cp.classList.remove('copied'); }, 1200);
+            }).catch(function () { cp.textContent = 'не удалось'; });
+          };
+          el.appendChild(cp);
+        }
       },
-      setText(text) {
-        el._raw = text;
-        el.innerHTML = renderMarkdown(text);
-        scrollToBottom();
+      setText: function (text) {
+        acc = text;
+        body.innerHTML = renderMarkdown(acc);
+        api.finalize();
       }
     };
+    return api;
   }
 
   function addErrorMessage(text) {
@@ -168,6 +365,97 @@
     el.textContent = '⚠ ' + text;
     chatEl.appendChild(el);
     scrollToBottom();
+  }
+
+  // ---------- Поиск по истории чата ----------
+  let searchHits = [];
+  let searchIdx = 0;
+
+  function clearSearchHits() {
+    searchHits.forEach((m) => {
+      const p = m.parentNode;
+      if (!p) return;
+      p.replaceChild(document.createTextNode(m.textContent), m);
+      p.normalize();
+    });
+    searchHits = [];
+    searchIdx = 0;
+    if (searchCount) searchCount.textContent = '0/0';
+  }
+
+  function highlightInNode(node, ql, needle) {
+    // node — textNode
+    const text = node.nodeValue;
+    if (!text) return;
+    const lower = text.toLowerCase();
+    let i = 0;
+    let from = 0;
+    const frag = document.createDocumentFragment();
+    while ((i = lower.indexOf(needle, from)) !== -1) {
+      if (i > from) frag.appendChild(document.createTextNode(text.slice(from, i)));
+      const mk = document.createElement('mark');
+      mk.className = 'search-hit';
+      mk.textContent = text.slice(i, i + ql);
+      frag.appendChild(mk);
+      searchHits.push(mk);
+      from = i + ql;
+    }
+    if (from > 0) {
+      if (from < text.length) frag.appendChild(document.createTextNode(text.slice(from)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+
+  function walkAndHighlight(root, ql, needle) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        if (n.parentNode && n.parentNode.classList && n.parentNode.classList.contains('search-hit')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach((node) => {
+      if (node.nodeValue.toLowerCase().includes(needle)) highlightInNode(node, ql, needle);
+    });
+  }
+
+  function focusSearchHit(idx) {
+    if (!searchHits.length) {
+      if (searchCount) searchCount.textContent = '0/0';
+      return;
+    }
+    if (idx < 0) idx = searchHits.length - 1;
+    if (idx >= searchHits.length) idx = 0;
+    searchIdx = idx;
+    searchHits.forEach((m, i) => m.classList.toggle('current', i === searchIdx));
+    if (searchCount) searchCount.textContent = (searchIdx + 1) + '/' + searchHits.length;
+    const cur = searchHits[searchIdx];
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  function runSearch(query) {
+    clearSearchHits();
+    const q = (query || '').trim();
+    if (!q) { if (searchCount) searchCount.textContent = '0/0'; return; }
+    const needle = q.toLowerCase();
+    // поиск по всем сообщениям чата (кроме resume-row — этот блок служебный)
+    chatEl.querySelectorAll('.msg').forEach((msg) => walkAndHighlight(msg, q.length, needle));
+    if (searchHits.length) focusSearchHit(0);
+    else if (searchCount) searchCount.textContent = '0/0';
+  }
+
+  function openSearch() {
+    searchBar.hidden = false;
+    searchInput.focus();
+    if (searchInput.value) runSearch(searchInput.value);
+  }
+
+  function closeSearch() {
+    searchBar.hidden = true;
+    clearSearchHits();
   }
 
   function addToolBlock(name, args) {
@@ -190,6 +478,94 @@
       const s = JSON.stringify(args || {});
       return s.length > 48 ? s.slice(0, 46) + '…' : s;
     } catch (e) { return ''; }
+  }
+
+  // ---------- Diff двух текстов (простой построчный) ----------
+  function diffLines(oldText, newText) {
+    const a = (oldText == null ? '' : String(oldText)).split('\n');
+    const b = (newText == null ? '' : String(newText)).split('\n');
+    const n = a.length, m = b.length;
+    // LCS-матрица (файлы небольшие, O(n*m) приемлемо)
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const out = [];
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { out.push({ t: 'ctx', text: a[i] }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push({ t: 'del', text: a[i] }); i++; }
+      else { out.push({ t: 'add', text: b[j] }); j++; }
+    }
+    while (i < n) { out.push({ t: 'del', text: a[i] }); i++; }
+    while (j < m) { out.push({ t: 'add', text: b[j] }); j++; }
+    return out;
+  }
+
+  // Свернуть длинные участки неизменённых строк (оставить контекст ±2)
+  function compactDiff(rows, ctx) {
+    const c = ctx == null ? 2 : ctx;
+    const keep = new Array(rows.length).fill(false);
+    rows.forEach((r, idx) => { if (r.t !== 'ctx') keep[idx] = true; });
+    for (let k = 0; k < rows.length; k++) {
+      if (!keep[k]) continue;
+      for (let d = 1; d <= c; d++) {
+        if (k - d >= 0) keep[k - d] = true;
+        if (k + d < rows.length) keep[k + d] = true;
+      }
+    }
+    const out = [];
+    let skipped = 0;
+    rows.forEach((r, idx) => {
+      if (keep[idx]) {
+        if (skipped) { out.push({ t: 'skip', text: '… ' + skipped + ' строк без изменений …' }); skipped = 0; }
+        out.push(r);
+      } else skipped++;
+    });
+    if (skipped) out.push({ t: 'skip', text: '… ' + skipped + ' строк без изменений …' });
+    return out;
+  }
+
+  function renderDiffHtml(oldText, newText) {
+    const rows = compactDiff(diffLines(oldText || '', newText || ''));
+    const added = rows.filter((r) => r.t === 'add').length;
+    const removed = rows.filter((r) => r.t === 'del').length;
+    const head = '<div class="diff-sum">+' + added + ' −' + removed + '</div>';
+    const body = rows.map((r) => {
+      const sign = r.t === 'add' ? '+' : r.t === 'del' ? '−' : r.t === 'skip' ? '' : ' ';
+      return '<div class="diff-line ' + r.t + '">' +
+        '<span class="diff-sign">' + sign + '</span>' +
+        '<span class="diff-text">' + escapeHtml(r.text || '') + '</span></div>';
+    }).join('');
+    return head + '<div class="diff">' + body + '</div>';
+  }
+
+  // Спец-вывод для write_file: diff + кнопка отката (если у файла была предыдущая версия)
+  function renderWriteResult(bodyEl, path, previous, nextContent) {
+    bodyEl.innerHTML = renderDiffHtml(previous || '', nextContent || '');
+    if (previous == null) {
+      const note = document.createElement('div');
+      note.className = 'diff-note';
+      note.textContent = '✔ новый файл: ' + path;
+      bodyEl.appendChild(note);
+      return;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-revert';
+    btn.textContent = '↩ Откатить';
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const r = VFS.revertFile(path);
+      if (!r.ok) { btn.textContent = '❌ ' + (r.error || 'ошибка'); return; }
+      // Перерисовать diff: показываем «откат как обратную правку»
+      renderWriteResult(bodyEl, path, nextContent, r.after);
+      refreshFileList();
+      scrollToBottom();
+    });
+    bodyEl.appendChild(btn);
   }
 
   function formatToolResult(result) {
@@ -248,10 +624,54 @@
   }
 
   // ---------- Отправка сообщения ----------
+  const PROMPT_HISTORY_KEY = 'tp-code-prompt-history';
+  let promptHistory = [];
+  let promptHistIdx = 0;
+  try { promptHistory = JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY) || '[]') || []; } catch (e) { promptHistory = []; }
+  promptHistIdx = promptHistory.length;
+
   async function sendMessage() {
     if (running) return;
-    const text = inputEl.value.trim();
+    let text = inputEl.value.trim();
     if (!text) return;
+
+    if (text.charAt(0) === '/') {
+      const parts = text.split(/\s+/);
+      const cmd = parts[0];
+      if (cmd === '/new' || cmd === '/clear') {
+        inputEl.value = '';
+        history = [];
+        chatEl.innerHTML = '';
+        if (emptyHint) { emptyHint.style.display = ''; chatEl.appendChild(emptyHint); }
+        if (typeof updateTokenCounter === 'function') updateTokenCounter();
+        return;
+      }
+      if (cmd === '/help') {
+        inputEl.value = '';
+        addErrorMessage('Команды: /new, /model <id>, /effort off|low|medium|high, /help');
+        return;
+      }
+      if (cmd === '/model' && parts[1]) {
+        const s = Settings.load();
+        s.model = parts.slice(1).join(' ');
+        Settings.save(s);
+        refreshModelBadge();
+        inputEl.value = '';
+        addErrorMessage('Модель: ' + s.model);
+        return;
+      }
+      if (cmd === '/effort' && parts[1]) {
+        const eff = parts[1];
+        if (['off', 'low', 'medium', 'high'].indexOf(eff) < 0) { addErrorMessage('Уровень: off|low|medium|high'); return; }
+        const s = Settings.load();
+        s.reasoningEffort = eff;
+        Settings.save(s);
+        refreshModelBadge();
+        inputEl.value = '';
+        addErrorMessage('Уровень: ' + eff);
+        return;
+      }
+    }
 
     if (!settings.apiKey || !settings.baseUrl || !settings.model) {
       openSettings();
@@ -260,10 +680,27 @@
       return;
     }
 
+    text = text.trim();
+    promptHistory.push(text);
+    if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
+    try { localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory)); } catch (e) {}
+    promptHistIdx = promptHistory.length;
+
     inputEl.value = '';
     autosize();
     addUserMessage(text);
     history.push({ role: 'user', content: text });
+    if (typeof updateTokenCounter === 'function') updateTokenCounter();
+    await runAgentLoop();
+  }
+
+  // Прогон агента по уже добавленному в history последнему user-сообщению.
+  // Используется и из sendMessage, и из кнопки «Продолжить» (fork диалога).
+  async function runAgentLoop() {
+    if (running) return;
+    const last = history[history.length - 1];
+    const text = last && last.role === 'user' ? last.content : '';
+    if (!text) return;
 
     running = true;
     sendBtn.classList.add('stop');
@@ -275,83 +712,128 @@
 
     let assistant = null;
     let toolBlocks = [];
-    let hadError = false;
+    const reasoningEnabled = Settings.load().showReasoning !== false;
+    let reasoningBox = null, reasoningBody = null, reasoningText = '';
+    let reasoningStart = 0, reasoningTimer = null;
+    function ensureReasoning() {
+      if (reasoningBox || !reasoningEnabled) return;
+      reasoningBox = document.createElement('div');
+      reasoningBox.className = 'reasoning-box';
+      const head = document.createElement('div');
+      head.className = 'rb-head';
+      head.textContent = '💭 Размышления ';
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'rb-time';
+      head.appendChild(timeSpan);
+      head.onclick = function () { reasoningBox.classList.toggle('open'); };
+      const body = document.createElement('div');
+      body.className = 'rb-body';
+      reasoningBox.appendChild(head);
+      reasoningBox.appendChild(body);
+      chatEl.appendChild(reasoningBox);
+      reasoningBody = body;
+      reasoningStart = Date.now();
+      reasoningTimer = setInterval(function () {
+        timeSpan.textContent = Math.floor((Date.now() - reasoningStart) / 1000) + ' с';
+      }, 500);
+      scrollToBottom();
+    }
+    function finishReasoning() {
+      if (reasoningTimer) { clearInterval(reasoningTimer); reasoningTimer = null; }
+    }
 
     try {
-      const result = await Agent.run({
+      await Agent.run({
         settings,
-        history: history.slice(0, -1), // без последнего user, agent добавит сам
+        history: history.slice(0, -1),
         userText: text,
         abortSignal: currentAbort.signal,
         hooks: {
-          onTurn: (turn) => { setTurn(turn); showTyping(true); },
-          onCompress: (info) => {
+          onTurn: function (turn) { setTurn(turn); showTyping(true); },
+          onPlan: function (plan) { renderPlan(plan); },
+          onCompress: function (info) {
             if (info && info.original > info.after) {
               setToolState(null);
               progressTool.textContent = '🗜 сжато ' + info.original + '→' + info.after;
               progressTool.className = 'progress-tool comp';
-              setTimeout(() => { if (progressTool.classList.contains('comp')) setToolState(null); }, 2500);
             }
           },
-          onAssistantDelta: (chunk) => {
+          onAssistantDelta: function (chunk) {
+            finishReasoning();
             showTyping(false);
-            if (!assistant) assistant = addAssistantMessage();
+            if (!assistant) assistant = addAssistantMessage(history.length);
             assistant.append(chunk);
           },
-          onToolStart: (name, args) => {
-            // Перед tool call — фиксируем предыдущий текстовый блок
-            showTyping(false);
-            setToolState({ name, phase: 'run' });
-            assistant = null;
-            toolBlocks.push({ name, el: addToolBlock(name, args) });
-          },
-          onToolEnd: (name, result) => {
-            const b = toolBlocks[toolBlocks.length - 1];
-            const ok = !(result && result.ok === false) && !(result && result.error);
-            setToolState({ name, phase: ok ? 'done' : 'err' });
-            if (!b) return;
-            b.el.classList.add('done');
-            if (!ok) b.el.classList.add('err');
-            const body = b.el.querySelector('.tool-body');
-            body.textContent = formatToolResult(result);
-            // Для многострочных результатов раскрываем, для коротких — оставляем свёрнутыми
-            const text = body.textContent;
-            if (text.length < 200 && text.indexOf('\n') === -1) {
-              b.el.classList.remove('collapsed');
-            }
-            refreshFileList();
+          onReasoning: function (chunk) {
+            if (!reasoningEnabled) return;
+            ensureReasoning();
+            reasoningText += chunk;
+            if (reasoningBody) { reasoningBody.textContent = reasoningText; reasoningBody.scrollTop = reasoningBody.scrollHeight; }
             scrollToBottom();
           },
-          onError: (e) => {
-            hadError = true;
-            addErrorMessage(e.message || String(e));
-          }
+          onToolStart: function (name, args) {
+            showTyping(false);
+            setToolState({ name: name, phase: 'run' });
+            assistant = null;
+            toolBlocks.push({ name: name, el: addToolBlock(name, args) });
+          },
+          onToolEnd: function (name, result) {
+            const ok = !(result && result.ok === false) && !(result && result.error);
+            setToolState({ name: name, phase: ok ? 'done' : 'err' });
+          },
+          onError: function (e) { addErrorMessage(e && e.message ? e.message : String(e)); },
+          onStepDone: function () {}
         }
       });
-
-      // Если модель не стримила (или финальный текст пришёл без deltas),
-      // но в Agent.run накопился finalText — покажем его.
-      if (!assistant && result && result.finalText) {
-        assistant = addAssistantMessage();
-        assistant.setText(result.finalText);
-      }
-      if (assistant) assistant.finalize();
-
-      // История: сохраняем текстовый ответ ассистента
-      const answerText = (assistant && assistant.el._raw) || (result && result.finalText) || '';
-      if (answerText) history.push({ role: 'assistant', content: answerText });
     } catch (e) {
-      if (!hadError) addErrorMessage(e.message || String(e));
+      addErrorMessage(e && e.message ? e.message : String(e));
     } finally {
+      finishReasoning();
       running = false;
       sendBtn.classList.remove('stop');
       sendBtn.textContent = '➤';
-      currentAbort = null;
       showTyping(false);
+      setToolState(null);
       hideProgress();
-      refreshFileList();
-      scrollToBottom();
+      try { if (typeof updateTokenCounter === 'function') updateTokenCounter(); } catch (e) {}
     }
+  }
+
+  // Кнопка «Продолжить с этого сообщения» под ответом ассистента.
+  function attachResumeButton(el) {
+    if (!el || el.querySelector('.resume-row')) return;
+    const row = document.createElement('div');
+    row.className = 'resume-row';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'resume-btn';
+    btn.textContent = '↻ Продолжить отсюда';
+    btn.title = 'Обрезать историю до этого сообщения и продолжить';
+    btn.addEventListener('click', () => resumeFrom(el));
+    row.appendChild(btn);
+    el.appendChild(row);
+  }
+
+  // Обрезает историю до указанного ответа ассистента (включительно) и продолжает.
+  async function resumeFrom(el) {
+    if (running) return;
+    const idx = Number(el.getAttribute('data-hist'));
+    if (!(idx >= 0) || idx >= history.length) return;
+    // Обрезаем историю: оставляем всё до этого assistant включительно,
+    // затем добавляем пустой user-стимул «продолжай», чтобы агент продолжил.
+    history = history.slice(0, idx + 1);
+    if (typeof updateTokenCounter === 'function') updateTokenCounter();
+    // Удаляем все сообщения в чате после выбранного
+    let node = el.nextElementSibling;
+    while (node) {
+      const next = node.nextElementSibling;
+      node.remove();
+      node = next;
+    }
+    const cont = 'Продолжай с этого места.';
+    addUserMessage(cont);
+    history.push({ role: 'user', content: cont });
+    await runAgentLoop();
   }
 
   function stopRun() {
@@ -359,6 +841,133 @@
       currentAbort.abort();
       addErrorMessage('Остановлено пользователем');
     }
+  }
+  // ---------- Экспорт/импорт всей сессии ----------
+  const SESSION_FIELDS = ['baseUrl', 'model', 'temperature', 'maxTokens', 'profile'];
+
+  function buildSession() {
+    let fsExport = { files: {} };
+    try {
+      const r = VFS.exportFS();
+      if (r && r.ok) fsExport = JSON.parse(r.json);
+    } catch (e) { /* пусто */ }
+    const safeSettings = {};
+    SESSION_FIELDS.forEach((k) => { if (settings[k] !== undefined) safeSettings[k] = settings[k]; });
+    const planSnap = (window.Agent && Agent.getPlan) ? Agent.getPlan() : null;
+    const memory = (window.Settings && Settings.loadMemory) ? Settings.loadMemory() : '';
+    const customTools = (window.Settings && Settings.loadCustomTools) ? Settings.loadCustomTools() : [];
+    return {
+      app: 'TokenPlan Code',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      history: history.slice(),
+      files: fsExport.files || {},
+      plan: planSnap,
+      memory: memory,
+      customTools: customTools,
+      settings: safeSettings
+    };
+  }
+
+  function exportSession() {
+    try {
+      const data = buildSession();
+      const json = JSON.stringify(data, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0') + '_' + String(d.getHours()).padStart(2, '0') +
+        String(d.getMinutes()).padStart(2, '0');
+      a.href = url;
+      a.download = 'tokenplan-session-' + stamp + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+      closeDrawer();
+    } catch (e) {
+      alert('Экспорт не удался: ' + (e.message || e));
+    }
+  }
+
+  function replayHistoryIntoChat() {
+    chatEl.innerHTML = '';
+    if (emptyHint) emptyHint.style.display = history.length ? 'none' : '';
+    if (!history.length && emptyHint) chatEl.appendChild(emptyHint);
+    history.forEach((msg, i) => {
+      if (!msg) return;
+      if (msg.role === 'user') {
+        addUserMessage(String(msg.content || ''));
+      } else if (msg.role === 'assistant') {
+        const a = addAssistantMessage(i);
+        a.setText(String(msg.content || ''));
+        a.finalize();
+        attachResumeButton(a.el);
+      }
+    });
+    scrollToBottom();
+  }
+
+  function applySession(obj) {
+    if (!obj || typeof obj !== 'object') throw new Error('Неверный формат файла');
+    if (!Array.isArray(obj.history)) throw new Error('Нет поля history');
+    // 1) история
+    history = obj.history.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map((m) => ({
+      role: m.role,
+      content: String(m.content || '')
+    }));
+    // 2) файлы
+    if (obj.files && typeof obj.files === 'object') {
+      try { VFS.importFS({ files: obj.files }); } catch (e) { /* игнор */ }
+    }
+    // 3) память
+    if (window.Settings && Settings.saveMemory) {
+      Settings.saveMemory(typeof obj.memory === 'string' ? obj.memory : '');
+    }
+    // 4) кастомные инструменты
+    if (window.Settings && Settings.saveCustomTools && Array.isArray(obj.customTools)) {
+      Settings.saveCustomTools(obj.customTools);
+    }
+    // 5) настройки (без ключа!)
+    if (obj.settings && typeof obj.settings === 'object') {
+      settings = { ...settings, ...obj.settings };
+      // ключ оставляем текущий, если импортируемый не задан
+      Settings.save(settings);
+    }
+    // 6) план
+    if (obj.plan && window.Agent) {
+      if (Array.isArray(obj.plan)) {
+        renderPlan(obj.plan);
+      } else if (Array.isArray(obj.plan.steps)) {
+        renderPlan(obj.plan.steps);
+      }
+    }
+    // 7) перерисовать чат
+    replayHistoryIntoChat();
+    refreshModelBadge();
+    refreshFileList();
+    if (inProfile) inProfile.value = settings.profile || 'general';
+    if (inMemory && window.Settings) inMemory.value = Settings.loadMemory();
+  }
+
+  function importSessionFromFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const obj = JSON.parse(text);
+        applySession(obj);
+        closeDrawer();
+        alert('Сессия восстановлена: ' + history.length + ' сообщений, ' +
+          Object.keys(VFS._all ? VFS._all() : {}).length + ' файлов.');
+      } catch (e) {
+        alert('Импорт не удался: ' + (e.message || e));
+      }
+    };
+    reader.onerror = () => alert('Не удалось прочитать файл');
+    reader.readAsText(file);
   }
 
   // ---------- Автовысота textarea ----------
@@ -375,18 +984,42 @@
 
   inputEl.addEventListener('input', autosize);
   inputEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      sendMessage();
-    }
+    if (e.key !== 'Enter') return;
+    // Пока идёт IME-композиция (китайский/японский ввод) — не мешаем
+    if (e.isComposing || e.keyCode === 229) return;
+    // Shift+Enter — перенос строки (по умолчанию textarea и так делает это)
+    if (e.shiftKey) return;
+    // Enter или Ctrl/Cmd+Enter — отправить
+    e.preventDefault();
+    if (running) return;
+    sendMessage();
   });
 
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-save').addEventListener('click', saveSettings);
   $('#btn-test').addEventListener('click', testConnection);
+  const memClearBtn = $('#btn-memory-clear');
+  if (memClearBtn) memClearBtn.addEventListener('click', () => {
+    Settings.clearMemory();
+    if (inMemory) inMemory.value = '';
+  });
 
   $('#btn-files').addEventListener('click', openDrawer);
   $('#btn-drawer-close').addEventListener('click', closeDrawer);
+  const expBtn = $('#btn-export-session');
+  if (expBtn) expBtn.addEventListener('click', exportSession);
+  const impBtn = $('#btn-import-session');
+  const impFile = $('#import-file');
+  if (impBtn && impFile) {
+    impBtn.addEventListener('click', () => impFile.click());
+    impFile.addEventListener('change', () => {
+      const f = impFile.files && impFile.files[0];
+      importSessionFromFile(f);
+      impFile.value = '';
+    });
+  }
+  // Публичный API для тестов
+  window.__sessionApi = { build: buildSession, apply: applySession, export: exportSession };
   scrim.addEventListener('click', () => {
     closeDrawer();
   });
@@ -403,6 +1036,7 @@
     history = [];
     chatEl.innerHTML = '';
     if (emptyHint) { emptyHint.style.display = ''; chatEl.appendChild(emptyHint); }
+    if (typeof updateTokenCounter === 'function') updateTokenCounter();
     closeDrawer();
   });
 
@@ -414,11 +1048,44 @@
     });
   });
 
+  // Поиск по истории
+  if (btnSearch) btnSearch.addEventListener('click', openSearch);
+  if (searchClose) searchClose.addEventListener('click', closeSearch);
+  if (searchPrev) searchPrev.addEventListener('click', () => focusSearchHit(searchIdx - 1));
+  if (searchNext) searchNext.addEventListener('click', () => focusSearchHit(searchIdx + 1));
+  if (searchInput) {
+    let searchTimer = null;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => runSearch(searchInput.value), 150);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (searchHits.length) focusSearchHit(searchIdx + (e.shiftKey ? -1 : 1));
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSearch();
+      }
+    });
+  }
+  // Публичный API для тестов
+  window.__searchApi = { run: runSearch, open: openSearch, close: closeSearch, next: () => focusSearchHit(searchIdx + 1), prev: () => focusSearchHit(searchIdx - 1), get hits() { return searchHits.length; } };
+  window.__tokenApi = {
+    count: countTokens,
+    update: updateTokenCounter,
+    get text() { return tokenCounter ? tokenCounter.textContent : ''; }
+  };
+
   // Свайп для закрытия drawer/настроек
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeDrawer();
       settingsEl.classList.remove('open');
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      openSearch();
     }
   });
 
@@ -426,6 +1093,7 @@
   refreshModelBadge();
   refreshFileList();
   autosize();
+  if (typeof updateTokenCounter === 'function') updateTokenCounter();
 
   // Демо-режим: если ?mock=1 — фейковый API без сети (для тестов)
   if (location.search.includes('mock=1')) {

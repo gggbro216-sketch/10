@@ -1,23 +1,23 @@
-// Клиент OpenAI-совместимого chat/completions с поддержкой tool calling и стриминга
+// api.js — клиент OpenAI-совместимого API со стримингом, tool calls и reasoning
 (function () {
   function endpoint(baseUrl, path) {
-    return String(baseUrl || '').replace(/\/+$/, '') + path;
+    const b = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!b) throw new Error('Не задан Base URL');
+    return b + path;
   }
 
   function headers(apiKey) {
     const h = { 'Content-Type': 'application/json' };
     if (apiKey) h['Authorization'] = 'Bearer ' + apiKey;
-    // Открытый CORS-заголовок для OpenRouter (не мешает OpenAI)
-    h['HTTP-Referer'] = location.origin || 'http://localhost';
-    h['X-Title'] = 'TokenPlan Code';
+    if (typeof location !== 'undefined' && location.origin) {
+      h['HTTP-Referer'] = location.origin;
+      h['X-Title'] = 'TokenPlan Code';
+    }
     return h;
   }
 
   async function check(baseUrl, apiKey) {
-    const res = await fetch(endpoint(baseUrl, '/models'), {
-      method: 'GET',
-      headers: headers(apiKey)
-    });
+    const res = await fetch(endpoint(baseUrl, '/models'), { method: 'GET', headers: headers(apiKey) });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       throw new Error('HTTP ' + res.status + (body ? ': ' + body.slice(0, 200) : ''));
@@ -29,24 +29,23 @@
 
   /**
    * Стриминговый вызов chat/completions.
-   * @param {object} opts - {baseUrl, apiKey, model, temperature, messages, tools, onDelta, onToolCall, signal}
-   * Возвращает {content, toolCalls} — накопленный текст и массив вызовов инструментов.
+   * opts: { baseUrl, apiKey, model, temperature, reasoningEffort, messages, tools, onDelta, onReasoning, signal }
+   * Возвращает { content, reasoning, toolCalls }.
    */
   async function chatCompletion(opts) {
     const {
       baseUrl, apiKey, model, temperature = 0.3,
-      messages, tools, onDelta, signal
+      reasoningEffort, messages, tools, onDelta, onReasoning, signal
     } = opts;
 
-    const body = {
-      model,
-      messages,
-      temperature,
-      stream: true
-    };
+    const body = { model, messages, temperature, stream: true };
     if (tools && tools.length) {
       body.tools = tools;
       body.tool_choice = 'auto';
+    }
+    if (reasoningEffort && reasoningEffort !== 'off') {
+      body.reasoning_effort = reasoningEffort;
+      body.reasoning = { effort: reasoningEffort };
     }
 
     const res = await fetch(endpoint(baseUrl, '/chat/completions'), {
@@ -62,7 +61,6 @@
     }
 
     if (!res.body || !res.body.getReader) {
-      // Fallback: нестриминговый режим
       const json = await res.json();
       return parseNonStream(json);
     }
@@ -71,13 +69,13 @@
     const decoder = new TextDecoder();
     let buffer = '';
     let content = '';
+    let reasoning = '';
     const toolCallsByIndex = {};
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-
       let nl;
       while ((nl = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, nl).trim();
@@ -89,7 +87,11 @@
         try { chunk = JSON.parse(data); } catch (e) { continue; }
         const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
         if (!delta) continue;
-
+        const rp = delta.reasoning_content || delta.reasoning || delta.thinking;
+        if (typeof rp === 'string' && rp) {
+          reasoning += rp;
+          if (onReasoning) onReasoning(rp);
+        }
         if (delta.content) {
           content += delta.content;
           if (onDelta) onDelta(delta.content);
@@ -111,20 +113,20 @@
       }
     }
 
-    const toolCalls = Object.keys(toolCallsByIndex).sort((a,b)=>a-b).map((k) => toolCallsByIndex[k]);
-    // Проставим id, если сервер не прислал
+    const toolCalls = Object.keys(toolCallsByIndex).sort((a, b) => a - b).map((k) => toolCallsByIndex[k]);
     toolCalls.forEach((t, i) => { if (!t.id) t.id = 'call_' + Date.now() + '_' + i; });
-    return { content, toolCalls };
+    return { content, reasoning, toolCalls };
   }
 
   function parseNonStream(json) {
     const msg = json.choices && json.choices[0] && json.choices[0].message;
-    if (!msg) return { content: '', toolCalls: [] };
+    if (!msg) return { content: '', reasoning: '', toolCalls: [] };
     return {
       content: msg.content || '',
+      reasoning: msg.reasoning_content || msg.reasoning || '',
       toolCalls: Array.isArray(msg.tool_calls) ? msg.tool_calls : []
     };
   }
 
-  window.API = { check, chatCompletion };
+  window.API = { check, chatCompletion, parseNonStream };
 })();

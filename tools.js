@@ -1,6 +1,8 @@
 // Виртуальная файловая система + инструменты агента
 (function () {
   const FS_KEY = 'tp-code-fs';
+  const VER_KEY = 'tp-code-versions';
+  const MAX_VERSIONS = 10;
 
   // ---------- File system ----------
   let files = null;
@@ -40,9 +42,86 @@
   function writeFile(path, content) {
     loadFS();
     const p = normalizePath(path);
-    files[p] = String(content == null ? '' : content);
+    const next = String(content == null ? '' : content);
+    const prev = (p in files) ? files[p] : null;
+    // Сохраняем предыдущую версию, только если файл уже был и реально изменился
+    if (prev !== null && prev !== next) {
+      pushVersion(p, prev);
+    }
+    files[p] = next;
     persist();
-    return { ok: true, path: p, bytes: files[p].length };
+    return { ok: true, path: p, bytes: files[p].length, previous: prev };
+  }
+
+  // ---------- История версий файлов ----------
+  function loadVersions() {
+    try {
+      const raw = localStorage.getItem(VER_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveVersions(v) {
+    try {
+      localStorage.setItem(VER_KEY, JSON.stringify(v));
+    } catch (e) {
+      // квота — урежем наполовину и попробуем ещё раз
+      try {
+        const trimmed = {};
+        for (const k of Object.keys(v)) trimmed[k] = (v[k] || []).slice(-2);
+        localStorage.setItem(VER_KEY, JSON.stringify(trimmed));
+      } catch (e2) { /* не критично */ }
+    }
+  }
+  function pushVersion(path, content) {
+    const all = loadVersions();
+    const list = all[path] || [];
+    list.push({ ts: Date.now(), content: String(content) });
+    while (list.length > MAX_VERSIONS) list.shift();
+    all[path] = list;
+    saveVersions(all);
+  }
+  // Список версий: {ok, versions:[{index, ts, bytes, preview}]} (новые в конце)
+  function getVersions(path) {
+    const p = normalizePath(path);
+    const all = loadVersions();
+    const list = all[p] || [];
+    return {
+      ok: true,
+      path: p,
+      count: list.length,
+      versions: list.map((v, i) => ({
+        index: i,
+        ts: v.ts,
+        bytes: v.content.length,
+        preview: v.content.slice(0, 200)
+      }))
+    };
+  }
+  // Откат: текущее содержимое тоже уходит в историю, файл становится прежним.
+  // versionIndex — индекс версии в списке (по умолчанию — последняя сохранённая).
+  function revertFile(path, versionIndex) {
+    loadFS();
+    const p = normalizePath(path);
+    if (!(p in files)) return { ok: false, error: 'Файл не найден: ' + p };
+    const all = loadVersions();
+    const list = all[p] || [];
+    if (!list.length) return { ok: false, error: 'Нет сохранённых версий для: ' + p };
+    let idx = (versionIndex == null) ? list.length - 1 : versionIndex;
+    idx = Math.max(0, Math.min(list.length - 1, idx));
+    const target = list[idx];
+    const before = files[p];
+    // текущее — в историю
+    list.push({ ts: Date.now(), content: before });
+    while (list.length > MAX_VERSIONS) list.shift();
+    // выбранная версия удаляется из истории, т.к. теперь она — текущий файл
+    const newList = list.filter((v) => v !== target);
+    all[p] = newList;
+    saveVersions(all);
+    files[p] = target.content;
+    persist();
+    return { ok: true, path: p, restoredFrom: target.ts, before, after: target.content };
   }
 
   function deleteFile(path) {
@@ -341,6 +420,7 @@
   window.VFS = {
     readFile, writeFile, deleteFile, listFiles, clearFS, search,
     runJs, runJsAsync, fetchUrl, webSearch, downloadFile, exportFS, importFS,
+    getVersions, revertFile,
     list: listFiles,
     // для отладки/тестов
     _all: () => { loadFS(); return { ...files }; }

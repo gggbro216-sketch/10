@@ -18,8 +18,26 @@
     <div class="title">TokenPlan Code</div>
     <div id="model-badge" class="badge">не настроено</div>
   </div>
+  <div class="model-picker">
+    <select id="quick-model" title="Модель"></select>
+    <select id="quick-effort" title="Уровень рассуждений">
+      <option value="off">💭 off</option>
+      <option value="low">💭 low</option>
+      <option value="medium">💭 med</option>
+      <option value="high">💭 high</option>
+    </select>
+  </div>
+  <button id="btn-search" class="icon-btn" title="Поиск по истории">🔍</button>
   <button id="btn-settings" class="icon-btn" title="Настройки">⚙</button>
 </header>
+
+<div id="search-bar" class="search-bar" hidden>
+  <input id="search-input" type="search" placeholder="Поиск по истории…" autocomplete="off">
+  <span id="search-count" class="search-count">0/0</span>
+  <button id="search-prev" class="icon-btn" title="Предыдущее">↑</button>
+  <button id="search-next" class="icon-btn" title="Следующее">↓</button>
+  <button id="search-close" class="icon-btn" title="Закрыть">✕</button>
+</div>
 
 <main id="chat" class="chat">
   <div class="empty-hint" id="empty-hint">
@@ -29,6 +47,14 @@
 </main>
 
 <footer class="composer-wrap">
+  <div id="plan-panel" class="plan-panel" hidden>
+    <div class="plan-head">
+      <span class="plan-icon">◔</span>
+      <span class="plan-title">План</span>
+      <button id="btn-plan-toggle" class="plan-toggle" title="Свернуть/развернуть">−</button>
+    </div>
+    <ol id="plan-steps" class="plan-steps"></ol>
+  </div>
   <div id="progress" class="progress" hidden>
     <span class="progress-dot"></span>
     <span id="progress-text" class="progress-text">шаг 1</span>
@@ -40,6 +66,10 @@
   <div class="composer">
     <textarea id="input" rows="1" placeholder="Что сделаем? Опиши задачу…"></textarea>
     <button id="btn-send" class="send-btn" title="Отправить">➤</button>
+  </div>
+  <div class="composer-meta">
+    <span id="token-counter" class="token-counter" title="Приблизительно, по 4 символа на токен">~0 токенов</span>
+    <span class="hotkey-hint">⏎ отправить · Shift+⏎ перенос</span>
   </div>
 </footer>
 
@@ -53,6 +83,9 @@
   <div class="drawer-foot">
     <button id="btn-new-file" class="ghost-btn">+ Файл</button>
     <button id="btn-clear-chat" class="ghost-btn">Новый чат</button>
+    <button id="btn-export-session" class="ghost-btn">⤓ Экспорт</button>
+    <button id="btn-import-session" class="ghost-btn">⤒ Импорт</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
   </div>
 </aside>
 <div id="scrim" class="scrim"></div>
@@ -62,17 +95,21 @@
   <div class="modal-card">
     <h3>Настройки модели</h3>
 
+    <label>Провайдер
+      <select id="in-provider"></select>
+    </label>
     <label>Base URL
       <input id="in-base-url" type="url" placeholder="https://api.openai.com/v1" autocomplete="off">
     </label>
-
     <label>API ключ
       <input id="in-api-key" type="password" placeholder="sk-…" autocomplete="off">
     </label>
-
     <label>Модель
-      <input id="in-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" list="model-list">
-      <datalist id="model-list"></datalist>
+      <div class="model-row">
+        <select id="in-model"></select>
+        <button type="button" id="btn-load-models" class="ghost-btn" title="Загрузить список моделей">↻</button>
+      </div>
+      <input id="in-model-manual" type="text" placeholder="…или впиши вручную" autocomplete="off">
     </label>
 
     <div class="quick-models">
@@ -86,6 +123,41 @@
       <input id="in-temp" type="number" min="0" max="2" step="0.1" value="0.3">
     </label>
 
+    <label>Уровень рассуждений
+      <select id="in-effort">
+        <option value="off">off — выключено</option>
+        <option value="low">low — кратко</option>
+        <option value="medium">medium — баланс</option>
+        <option value="high">high — глубоко</option>
+      </select>
+    </label>
+    <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text-dim)">
+      <input type="checkbox" id="in-show-reasoning" style="width:auto">
+      Показывать размышления модели
+    </label>
+    <label>Профиль задачи
+      <select id="in-profile">
+        <option value="general">Обычный</option>
+        <option value="coding">Кодовый</option>
+        <option value="reviewer">Ревьюер</option>
+        <option value="brief">Краткий</option>
+      </select>
+    </label>
+    <div class="memory-hint">Профиль меняет системную подсказку агента.</div>
+
+    <label>Свои инструменты (JS)
+      <textarea id="in-custom-tools" rows="6" spellcheck="false" style="font-family:monospace;font-size:12px;resize:vertical" placeholder='[{"name":"now","description":"Текущее время","params":"{}","code":"return new Date().toISOString();"}]'></textarea>
+    </label>
+    <div class="memory-hint">JSON-массив. Поля: name, description, params (JSON-схема), code (тело функции, где доступны args и VFS).</div>
+
+    <label>Память проекта
+      <textarea id="in-memory" rows="5" placeholder="Например: проект — игра на canvas; все файлы в корне; стиль тёмный…" style="resize:vertical"></textarea>
+    </label>
+    <div class="memory-hint">
+      Факты о проекте, которые агент будет видеть в каждом новом чате.
+      <button id="btn-memory-clear" class="ghost-btn" type="button">Очистить</button>
+    </div>
+
     <div id="settings-status" class="status"></div>
 
     <div class="modal-actions">
@@ -95,6 +167,7 @@
   </div>
 </section>
 
+<script src="models.js"></script>
 <script src="settings.js"></script>
 <script src="tools.js"></script>
 <script src="api.js"></script>
