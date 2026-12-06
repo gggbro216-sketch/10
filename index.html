@@ -63,7 +63,13 @@
   <div id="typing" class="typing" hidden aria-live="polite">
     <span></span><span></span><span></span><em>печатаю…</em>
   </div>
+  <div id="attach-strip" class="attach-strip" hidden></div>
   <div class="composer">
+    <div class="composer-tools">
+      <button id="btn-attach" class="mini-btn" title="Добавить файлы в проект">📎</button>
+      <button id="btn-photo" class="mini-btn" title="Прикрепить фото">🖼</button>
+      <button id="btn-preview" class="mini-btn" title="Предпросмотр проекта">▶</button>
+    </div>
     <textarea id="input" rows="1" placeholder="Что сделаем? Опиши задачу…"></textarea>
     <button id="btn-send" class="send-btn" title="Отправить">➤</button>
   </div>
@@ -71,6 +77,8 @@
     <span id="token-counter" class="token-counter" title="Приблизительно, по 4 символа на токен">~0 токенов</span>
     <span class="hotkey-hint">⏎ отправить · Shift+⏎ перенос</span>
   </div>
+  <input type="file" id="attach-input" multiple hidden>
+  <input type="file" id="photo-input" accept="image/*" multiple hidden>
 </footer>
 
 <!-- Панель файлов -->
@@ -81,6 +89,7 @@
   </div>
   <div id="file-list" class="file-list"></div>
   <div class="drawer-foot">
+    <button id="btn-add-files" class="ghost-btn"><span class="ico">📎</span><span>Добавить файлы</span></button>
     <button id="btn-new-file" class="ghost-btn"><span class="ico">＋</span><span>Новый файл</span></button>
     <button id="btn-clear-chat" class="ghost-btn"><span class="ico">✦</span><span>Новый чат</span></button>
     <button id="btn-import-project" class="ghost-btn"><span class="ico">📁</span><span>Загрузить проект</span></button>
@@ -91,6 +100,23 @@
   </div>
 </aside>
 <div id="scrim" class="scrim"></div>
+
+<!-- Предпросмотр проекта -->
+<section id="preview" class="preview-overlay" hidden>
+  <div class="preview-head">
+    <span class="preview-title">▶ Предпросмотр</span>
+    <span id="preview-file" class="preview-file">index.html</span>
+    <button id="preview-reload" class="icon-btn" title="Перезагрузить">↻</button>
+    <button id="preview-close" class="icon-btn" title="Закрыть">✕</button>
+  </div>
+  <div class="preview-body">
+    <iframe id="preview-frame" title="Предпросмотр проекта"></iframe>
+  </div>
+  <div id="preview-empty" class="preview-empty" hidden>
+    <p>В проекте нет <code>index.html</code>.</p>
+    <p>Попроси агента создать страницу — она сразу откроется здесь.</p>
+  </div>
+</section>
 
 <!-- Нативный диалог (замена prompt/alert/confirm в WebView) -->
 <section id="dialog" class="modal dialog-modal" hidden>

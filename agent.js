@@ -43,6 +43,8 @@
       + '\n- Новая фича/файл → write_file. Мелкая правка → edit_file (search = точный фрагмент).'
       + '\n- Выполнить/проверить JS → run_js. Загрузить по URL → fetch_url. Найти в интернете → web_search.'
       + '\n- План изменился → set_plan. Долговременный факт проекта → update_memory.'
+      + '\n- Сверстал/поправил интерфейс → screenshot_page: увидишь реальные координаты элементов и проблемы вёрстки (выход за экран, крошечные блоки). Обязательно проверяй себя после вёрстки.'
+      + '\n- Пользователь прислал фото → оно уже есть в сообщении. Файлы, добавленные пользователем, лежат в проекте (list_files).'
       + '\nПравило: сначала прочитай (read_file), потом правь. Не пиши вслепую.';
     var prof = (window.Settings && Settings.getProfile) ? Settings.getProfile(settings && settings.profile) : null;
     if (prof && prof.hint) {
@@ -160,6 +162,11 @@
       name: 'read_memory',
       description: 'Прочитать сохранённую память проекта.',
       parameters: { type: 'object', properties: {} }
+    } },
+    { type: 'function', function: {
+      name: 'screenshot_page',
+      description: 'Посмотреть на вёрстку проекта: рендерит index.html (со встроенными css/js) в невидимом окне 390×844 и возвращает список элементов с координатами/цветами + найденные проблемы (элементы за границей экрана, слишком низкие). Используй после того как сверстал страницу.',
+      parameters: { type: 'object', properties: { path: { type: 'string', description: 'HTML-файл, по умолчанию index.html' } } }
     } }
    ];
 
@@ -261,6 +268,7 @@
         case 'import_fs': return VFS.importFS(String(args.json || ''));
         case 'read_memory': return readMemory();
         case 'update_memory': return updateMemory(args || {}, hooks);
+        case 'screenshot_page': return VFS.screenshotPage(args.path || 'index.html');
         default: {
           // Кастомный инструмент из настроек: тело — JS-функция(args) → результат
           var customs = (window.Settings && Settings.loadCustomTools) ? Settings.loadCustomTools() : [];
@@ -362,6 +370,9 @@
           signal: abortSignal,
           onDelta: (chunk) => {
             if (hooks && hooks.onAssistantDelta) hooks.onAssistantDelta(chunk);
+          },
+          onReasoning: (chunk) => {
+            if (hooks && hooks.onReasoning) hooks.onReasoning(chunk);
           }
         });
       } catch (e) {

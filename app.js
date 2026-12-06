@@ -105,6 +105,37 @@
 
   // ---------- Состояние чата ----------
   let history = [];       // [{role, content}]
+  const SESSION_KEY = 'tp-code-session';
+  const PENDING_KEY = 'tp-code-pending';
+  // Автосохранение чата: чтобы после закрытия приложения история и
+  // незавершённая задача не терялись.
+  function saveSession() {
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(history.slice(-60)));
+    } catch (e) {}
+  }
+  function setPending(on) {
+    try {
+      if (on) localStorage.setItem(PENDING_KEY, JSON.stringify({ at: Date.now() }));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (e) {}
+  }
+  function hasPending() {
+    try { return !!localStorage.getItem(PENDING_KEY); } catch (e) { return false; }
+  }
+  // Восстановление истории из localStorage при старте приложения.
+  function loadSession() {
+    let raw = null;
+    try { raw = localStorage.getItem(SESSION_KEY); } catch (e) { return; }
+    if (!raw) return;
+    let arr = null;
+    try { arr = JSON.parse(raw); } catch (e) { return; }
+    if (!Array.isArray(arr) || !arr.length) return;
+    history = arr.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map((m) => ({
+      role: m.role,
+      content: m.content
+    }));
+  }
   let running = false;
   let currentAbort = null;
 
@@ -419,11 +450,37 @@
     chatEl.scrollTop = chatEl.scrollHeight;
   }
 
-  function addUserMessage(text) {
+  function addUserMessage(text, images) {
     hideHint();
     const el = document.createElement('div');
     el.className = 'msg msg-user';
-    el.textContent = text;
+    if (images && images.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-images';
+      images.forEach((src) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'вложение';
+        img.className = 'msg-thumb';
+        img.addEventListener('click', () => {
+          const big = document.createElement('div');
+          big.className = 'img-lightbox';
+          const b = document.createElement('img');
+          b.src = src;
+          big.appendChild(b);
+          big.addEventListener('click', () => big.remove());
+          document.body.appendChild(big);
+        });
+        wrap.appendChild(img);
+      });
+      el.appendChild(wrap);
+    }
+    if (text) {
+      const t = document.createElement('div');
+      t.className = 'msg-text';
+      t.textContent = text;
+      el.appendChild(t);
+    }
     chatEl.appendChild(el);
     scrollToBottom();
     return el;
@@ -442,14 +499,36 @@
     chatEl.appendChild(el);
     scrollToBottom();
     let acc = '';
+    // Стрим по кадрам: копим дельты и перерисовываем не чаще раза за кадр.
+    // Так текст «течёт» плавно даже если сервер присылает куски пачками.
+    let pending = '';
+    let rafId = 0;
+    function flush() {
+      rafId = 0;
+      if (!pending) return;
+      acc += pending;
+      pending = '';
+      body.innerHTML = renderMarkdown(acc) + '<span class="stream-caret"></span>';
+      scrollToBottom();
+    }
+    function scheduleFlush() {
+      if (rafId) return;
+      rafId = (typeof requestAnimationFrame === 'function')
+        ? requestAnimationFrame(flush)
+        : setTimeout(flush, 33);
+    }
     const api = {
       el: el,
       append: function (chunk) {
-        acc += chunk;
-        body.innerHTML = renderMarkdown(acc);
-        scrollToBottom();
+        if (!chunk) return;
+        pending += chunk;
+        el.classList.add('streaming');
+        scheduleFlush();
       },
       finalize: function () {
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+        if (pending) { acc += pending; pending = ''; }
+        el.classList.remove('streaming');
         body.innerHTML = renderMarkdown(acc);
         if (!el.querySelector('.copy-btn')) {
           const cp = document.createElement('button');
@@ -746,9 +825,9 @@
   try { promptHistory = JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY) || '[]') || []; } catch (e) { promptHistory = []; }
   promptHistIdx = promptHistory.length;
 
-  async function sendMessage() {
+  async function sendMessage(explicitText) {
       if (running) return;
-      let text = inputEl.value.trim();
+      let text = (typeof explicitText === 'string') ? explicitText.trim() : inputEl.value.trim();
       if (!text) return;
 
       if (text.charAt(0) === '/') {
@@ -819,15 +898,32 @@
       }
 
       text = text.trim();
-      promptHistory.push(text);
+      // Фото, прикреплённые к сообщению: уходят в модель как image_url + data URL
+      var _imgs = (typeof attachments !== 'undefined' && attachments) ? attachments.map(function (a) { return a.dataUrl; }) : [];
+      if (!text && !_imgs.length) return;
+      promptHistory.push(text || '[фото]');
       if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
       try { localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory)); } catch (e) {}
       promptHistIdx = promptHistory.length;
 
-      inputEl.value = '';
-      autosize();
-      addUserMessage(text);
-      history.push({ role: 'user', content: text });
+      if (typeof explicitText !== 'string') {
+        inputEl.value = '';
+        autosize();
+      }
+      addUserMessage(text, _imgs);
+      if (_imgs.length) {
+        history.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: text || 'Посмотри на изображение.' },
+            ..._imgs.map(function (src) { return { type: 'image_url', image_url: { url: src } }; })
+          ]
+        });
+        attachments = [];
+        renderAttachments();
+      } else {
+        history.push({ role: 'user', content: text });
+      }
       if (typeof updateTokenCounter === 'function') updateTokenCounter();
       await runAgentLoop();
     }
@@ -841,6 +937,7 @@
     if (!text) return;
 
     running = true;
+    setPending(true);
     sendBtn.classList.add('stop');
     sendBtn.textContent = '■';
     currentAbort = new AbortController();
@@ -928,14 +1025,33 @@
     } finally {
       finishReasoning();
       running = false;
+      setPending(false);
       sendBtn.classList.remove('stop');
       sendBtn.textContent = '➤';
       showTyping(false);
       setToolState(null);
       hideProgress();
+      saveSession();
       try { if (typeof updateTokenCounter === 'function') updateTokenCounter(); } catch (e) {}
     }
   }
+
+  // Продолжить прерванный ход без явного «Продолжай» — используется при восстановлении сессии.
+  function resumeLastTurn() {
+    if (running) return;
+    const cont = 'Продолжай с этого места.';
+    addUserMessage(cont);
+    history.push({ role: 'user', content: cont });
+    saveSession();
+    sendMessage(cont);
+  }
+  window.__resumeApi = {
+    resumeLastTurn,
+    hasPending,
+    load: loadSession,
+    get length() { return history.length; },
+    get last() { return history[history.length - 1]; }
+  };
 
   // Кнопка «Продолжить с этого сообщения» под ответом ассистента.
   function attachResumeButton(el) {
@@ -1298,8 +1414,143 @@
       }
     });
   }
+  // ---------- Добавление существующих файлов в проект ----------
+  // (в отличие от «Новый файл», здесь мы не создаём пустышку, а читаем
+  //  содержимое с устройства и кладём в VFS под исходным именем)
+  const BIN_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|pdf|zip|woff2?|ttf|otf|mp3|mp4|wav|ogg)$/i;
+  async function addFilesToProject(fileList) {
+    const list = Array.from(fileList || []);
+    if (!list.length) return 0;
+    let ok = 0, fail = 0;
+    for (const f of list) {
+      const name = (f.webkitRelativePath || f.name || '').replace(/^.*?[\\/]/, '') || ('file_' + Date.now());
+      if (BIN_EXT.test(name)) {
+        // бинарный файл — читаем как data URL и сохраняем как есть
+        const dataUrl = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result || ''));
+          r.onerror = () => rej(r.error || new Error('read error'));
+          r.readAsDataURL(f);
+        }).catch(() => '');
+        if (!dataUrl) { fail++; continue; }
+        const r = VFS.writeFile(name, dataUrl);
+        if (r && r.ok) ok++; else fail++;
+      } else if (/\.zip$/i.test(name) && typeof unzipToVFS === 'function') {
+        const res = await unzipToVFS(f).catch(() => null);
+        if (res) ok += res.added || 0, fail += res.failed || 0; else fail++;
+      } else {
+        const text = await new Promise((res) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result || ''));
+          r.onerror = () => res(null);
+          r.readAsText(f);
+        });
+        if (text == null) { fail++; continue; }
+        const r = VFS.writeFile(name, text);
+        if (r && r.ok) ok++; else fail++;
+      }
+    }
+    refreshFileList();
+    return { ok, fail };
+  }
+  const addFilesBtn = $('#btn-add-files');
+  const attachInput = $('#attach-input');
+  if (addFilesBtn && attachInput) addFilesBtn.addEventListener('click', () => attachInput.click());
+  if (attachInput) attachInput.addEventListener('change', async () => {
+    const r = await addFilesToProject(attachInput.files);
+    attachInput.value = '';
+    if (r && (r.ok || r.fail)) {
+      uiAlert('Добавлено: ' + r.ok + ' файл(ов)' + (r.fail ? ', ошибок: ' + r.fail : ''), 'Проект');
+    }
+  });
+
+  // ---------- Фото-вложения к сообщению ----------
+  let attachments = []; // [{name, dataUrl}]
+  const photoBtn = $('#btn-photo');
+  const photoInput = $('#photo-input');
+  const attachStrip = $('#attach-strip');
+  function renderAttachments() {
+    if (!attachStrip) return;
+    if (!attachments.length) { attachStrip.hidden = true; attachStrip.innerHTML = ''; return; }
+    attachStrip.hidden = false;
+    attachStrip.innerHTML = '';
+    attachments.forEach((a, i) => {
+      const d = document.createElement('div');
+      d.className = 'attach-item';
+      d.innerHTML = '<img alt="">';
+      d.querySelector('img').src = a.dataUrl;
+      const rm = document.createElement('button');
+      rm.className = 'attach-remove';
+      rm.type = 'button';
+      rm.textContent = '✕';
+      rm.onclick = () => { attachments.splice(i, 1); renderAttachments(); };
+      d.appendChild(rm);
+      attachStrip.appendChild(d);
+    });
+  }
+  if (photoBtn && photoInput) {
+    photoBtn.addEventListener('click', () => photoInput.click());
+    photoInput.addEventListener('change', () => {
+      const files = Array.from(photoInput.files || []);
+      photoInput.value = '';
+      let left = files.length;
+      if (!left) return;
+      files.forEach((f) => {
+        const r = new FileReader();
+        r.onload = () => {
+          attachments.push({ name: f.name, dataUrl: String(r.result || '') });
+          renderAttachments();
+          if (--left === 0) autosize();
+        };
+        r.readAsDataURL(f);
+      });
+    });
+  }
+
+  // ---------- Предпросмотр проекта ----------
+  const previewEl = $('#preview');
+  const previewFrame = $('#preview-frame');
+  const previewEmpty = $('#preview-empty');
+  const previewFileLabel = $('#preview-file');
+  function buildPreviewHtml() {
+    // Инлайним относительные css/js прямо в HTML — iframe.srcdoc рисует без сети.
+    if (typeof VFS.buildInlineHtml !== 'function') return null;
+    const r = VFS.buildInlineHtml('index.html');
+    return r && r.ok ? r.html : null;
+  }
+  function openPreview() {
+    if (!previewEl) return;
+    const html = buildPreviewHtml();
+    if (!html) {
+      previewEmpty.hidden = false;
+      previewFrame.style.display = 'none';
+    } else {
+      previewEmpty.hidden = true;
+      previewFrame.style.display = '';
+      previewFrame.srcdoc = html;
+    }
+    if (previewFileLabel) previewFileLabel.textContent = 'index.html';
+    previewEl.hidden = false;
+    requestAnimationFrame(() => previewEl.classList.add('open'));
+  }
+  function closePreview() {
+    if (!previewEl) return;
+    previewEl.classList.remove('open');
+    setTimeout(() => { previewEl.hidden = true; if (previewFrame) previewFrame.srcdoc = ''; }, 220);
+  }
+  const previewBtn = $('#btn-preview');
+  if (previewBtn) previewBtn.addEventListener('click', openPreview);
+  const previewReload = $('#preview-reload');
+  if (previewReload) previewReload.addEventListener('click', () => {
+    const html = buildPreviewHtml();
+    if (html) previewFrame.srcdoc = html;
+  });
+  const previewClose = $('#preview-close');
+  if (previewClose) previewClose.addEventListener('click', closePreview);
+
   // Публичный API для тестов
   window.__sessionApi = { build: buildSession, apply: applySession, export: exportSession };
+  window.__filesApi = { add: addFilesToProject, preview: openPreview, closePreview, attachments: () => attachments.slice() };
   scrim.addEventListener('click', () => {
     closeDrawer();
   });
@@ -1372,10 +1623,25 @@
   });
 
   // Инициализация
+  loadSession();
+  if (history.length) {
+    try { replayHistoryIntoChat(); } catch (e) { /* игнор */ }
+  }
   refreshModelBadge();
   refreshFileList();
   autosize();
   if (typeof updateTokenCounter === 'function') updateTokenCounter();
+  // Прерванная задача: приложение закрывалось во время ответа агента.
+  if (hasPending() && history.length) {
+    const last = history[history.length - 1];
+    if (last && last.role === 'assistant') {
+      setTimeout(() => {
+        uiConfirm('Прошлый ответ агента был прерван. Продолжить с этого места?', 'Продолжить?')
+          .then((ok) => { if (ok) resumeLastTurn(); });
+      }, 400);
+    }
+    setPending(false);
+  }
 
   // Демо-режим: если ?mock=1 — фейковый API без сети (для тестов)
   if (location.search.includes('mock=1')) {

@@ -417,10 +417,104 @@
     }
   }
 
+  // ---------- Снимок / анализ интерфейса проекта ----------
+  // Собирает index.html + относительные css/js из VFS в один HTML и
+  // возвращает дерево элементов (тег, id, класс, текст, координаты, видимость).
+  // Так модель может «посмотреть» на свой же интерфейс и сверить вёрстку.
+  async function screenshotPage(entry) {
+    const html = buildInlineHtml(entry || 'index.html');
+    if (!html || !html.ok) return html || { ok: false, error: 'Нет index.html' };
+    if (typeof document === 'undefined') return { ok: false, error: 'нет DOM' };
+    const W = 390, H = 844;
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:' + W + 'px;height:' + H + 'px;border:0;';
+    frame.setAttribute('sandbox', 'allow-same-origin');
+    document.body.appendChild(frame);
+    try {
+      await new Promise((res, rej) => {
+        const t = setTimeout(() => res(), 1500);
+        frame.onload = () => { clearTimeout(t); setTimeout(res, 60); };
+        frame.srcdoc = html.html;
+      });
+      const doc = frame.contentDocument;
+      if (!doc) throw new Error('iframe недоступен');
+      const nodes = [];
+      const all = doc.body ? doc.body.querySelectorAll('*') : [];
+      for (let i = 0; i < all.length && i < 400; i++) {
+        const el = all[i];
+        const st = frame.contentWindow.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        const tag = el.tagName.toLowerCase();
+        if (['script', 'style', 'meta', 'link', 'head'].indexOf(tag) >= 0) continue;
+        const own = Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(' ').trim();
+        nodes.push({
+          tag: tag,
+          id: el.id || undefined,
+          cls: (el.className && typeof el.className === 'string') ? el.className : undefined,
+          text: own ? own.slice(0, 80) : undefined,
+          box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
+          color: st.color, bg: st.backgroundColor
+        });
+      }
+      const issues = [];
+      const vw = W;
+      nodes.forEach(n => {
+        if (!n.box) return;
+        const [x, y, w, h] = n.box;
+        if (w === 0 && h === 0) return;
+        if (x + w > vw + 1) issues.push(n.tag + (n.id ? '#' + n.id : '') + ' выходит за экран справа (x=' + x + ', w=' + w + ')');
+        if (x < -1) issues.push(n.tag + (n.id ? '#' + n.id : '') + ' выходит за экран слева (x=' + x + ')');
+        if (w > 0 && h > 0 && h < 8 && n.text) issues.push(n.tag + ' слишком низкий (' + h + 'px): ' + n.text.slice(0, 30));
+      });
+      return {
+        ok: true,
+        size: [W, H],
+        title: doc.title || '',
+        nodeCount: nodes.length,
+        nodes: nodes.slice(0, 120),
+        issues: issues.slice(0, 20),
+        note: 'Это упрощённое дерево: координаты в CSS-пикселях при ширине экрана ' + W + 'px.'
+      };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) };
+    } finally {
+      frame.remove();
+    }
+  }
+
+  // index.html со встроенными <style>/<script> из VFS (для предпросмотра и снимка)
+  function buildInlineHtml(entry) {
+    const p = normalizePath(entry);
+    const idx = readFile(p);
+    if (!idx.ok) return { ok: false, error: 'Файл не найден: ' + p };
+    let html = String(idx.content || '');
+    const baseDir = p.indexOf('/') >= 0 ? p.replace(/\/[^/]+$/, '/') : '';
+    const load = (href) => {
+      const clean = String(href).replace(/^\.\//, '').split('?')[0];
+      const r = readFile(baseDir + clean) ;
+      if (r.ok) return r.content;
+      const r2 = readFile(clean);
+      return r2.ok ? r2.content : null;
+    };
+    html = html.replace(/<link[^>]+href=["']([^"']+)["'][^>]*>/gi, (m, href) => {
+      if (!/\.css$/i.test(href)) return m;
+      const c = load(href);
+      return c == null ? m : '<style>\n' + c + '\n</style>';
+    });
+    html = html.replace(/<script([^>]*?)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (m, pre, src, post) => {
+      const c = load(src);
+      if (c == null) return m;
+      return '<script' + (pre || '') + (post || '') + '>\n' + c + '\n</script>';
+    });
+    return { ok: true, html: html };
+  }
+
   window.VFS = {
     readFile, writeFile, deleteFile, listFiles, clearFS, search,
     runJs, runJsAsync, fetchUrl, webSearch, downloadFile, exportFS, importFS,
     getVersions, revertFile,
+    screenshotPage, buildInlineHtml,
     list: listFiles,
     // для отладки/тестов
     _all: () => { loadFS(); return { ...files }; }
