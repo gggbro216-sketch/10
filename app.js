@@ -730,6 +730,20 @@
 
       // Перед проверкой всегда перечитываем настройки из хранилища — источник истины localStorage
       settings = Settings.load();
+
+      // Fallback: пустая модель/URL в localStorage не должны блокировать отправку.
+      // Берём первое непустое значение из селектов или дефолт, и сохраняем обратно.
+      if (!settings.model) {
+        var _im = document.getElementById('in-model');
+        var _imm = document.getElementById('in-model-manual');
+        var _pick = (_im && _im.value) || (_imm && _imm.value) || (Settings.DEFAULTS && Settings.DEFAULTS.model) || '';
+        if (_pick) { settings.model = _pick; try { Settings.save(settings); } catch (e) {} }
+      }
+      if (!settings.baseUrl) {
+        settings.baseUrl = (Settings.DEFAULTS && Settings.DEFAULTS.baseUrl) || '';
+        try { Settings.save(settings); } catch (e) {}
+      }
+
       if (!settings.apiKey || !settings.baseUrl || !settings.model) {
         openSettings();
         if (settingsStatus) {
