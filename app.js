@@ -226,42 +226,45 @@
   }
 
   function saveSettings() {
-    var manual = document.getElementById('in-model-manual');
-    var msel = document.getElementById('in-model');
-    var model = (manual && manual.value.trim()) || (msel ? msel.value : '') || '';
-    var eff = document.getElementById('in-effort');
-    var sr = document.getElementById('in-show-reasoning');
-    var input = {
-      provider: (document.getElementById('in-provider') || {}).value || 'openai',
-      baseUrl: document.getElementById('in-base-url').value,
-      apiKey: document.getElementById('in-api-key').value,
-      model: model,
-      temperature: document.getElementById('in-temp').value,
-      profile: document.getElementById('in-profile').value,
-      reasoningEffort: eff ? eff.value : 'medium',
-      showReasoning: sr ? sr.checked : true
-    };
-    var saved = Settings.save(input);
-    refreshModelBadge();
-    var ct = document.getElementById('in-custom-tools');
-    if (ct) {
-      try {
-        var parsed = ct.value.trim() ? JSON.parse(ct.value) : [];
-        Settings.saveCustomTools(parsed);
-      } catch (e) {
-        var st = document.getElementById('settings-status');
-        if (st) { st.textContent = '✗ Ошибка JSON: ' + e.message; st.className = 'status err'; }
-        return saved;
+      var manual = document.getElementById('in-model-manual');
+      var msel = document.getElementById('in-model');
+      var model = (manual && manual.value.trim()) || (msel ? msel.value : '') || '';
+      var eff = document.getElementById('in-effort');
+      var sr = document.getElementById('in-show-reasoning');
+      var input = {
+        provider: (document.getElementById('in-provider') || {}).value || 'openai',
+        baseUrl: document.getElementById('in-base-url').value,
+        apiKey: document.getElementById('in-api-key').value,
+        model: model,
+        temperature: document.getElementById('in-temp').value,
+        profile: document.getElementById('in-profile').value,
+        reasoningEffort: eff ? eff.value : 'medium',
+        showReasoning: sr ? sr.checked : true
+      };
+      var saved = Settings.save(input) || Settings.load();
+      // ОБЯЗАТЕЛЬНО синхронизируем глобальную settings, иначе sendMessage видит старые/пустые данные
+      settings = saved;
+      refreshModelBadge();
+      if (typeof refreshQuickSelectors === 'function') refreshQuickSelectors();
+      var ct = document.getElementById('in-custom-tools');
+      if (ct) {
+        try {
+          var parsed = ct.value.trim() ? JSON.parse(ct.value) : [];
+          Settings.saveCustomTools(parsed);
+        } catch (e) {
+          var st = document.getElementById('settings-status');
+          if (st) { st.textContent = '✗ Ошибка JSON: ' + e.message; st.className = 'status err'; }
+          return saved;
+        }
       }
+      var mt = document.getElementById('in-memory');
+      if (mt) Settings.saveMemory(mt.value);
+      var modal = document.getElementById('settings');
+      if (modal) modal.classList.remove('open');
+      var st2 = document.getElementById('settings-status');
+      if (st2) { st2.textContent = '✓ Сохранено'; st2.className = 'status ok'; }
+      return saved;
     }
-    var mt = document.getElementById('in-memory');
-    if (mt) Settings.saveMemory(mt.value);
-    var modal = document.getElementById('settings');
-    if (modal) modal.classList.remove('open');
-    var st2 = document.getElementById('settings-status');
-    if (st2) { st2.textContent = '✓ Сохранено'; st2.className = 'status ok'; }
-    return saved;
-  }
 
   // ---------- Утилиты рендера ----------
   function escapeHtml(s) {
@@ -679,68 +682,76 @@
   promptHistIdx = promptHistory.length;
 
   async function sendMessage() {
-    if (running) return;
-    let text = inputEl.value.trim();
-    if (!text) return;
+      if (running) return;
+      let text = inputEl.value.trim();
+      if (!text) return;
 
-    if (text.charAt(0) === '/') {
-      const parts = text.split(/\s+/);
-      const cmd = parts[0];
-      if (cmd === '/new' || cmd === '/clear') {
-        inputEl.value = '';
-        history = [];
-        chatEl.innerHTML = '';
-        if (emptyHint) { emptyHint.style.display = ''; chatEl.appendChild(emptyHint); }
-        if (typeof updateTokenCounter === 'function') updateTokenCounter();
+      if (text.charAt(0) === '/') {
+        const parts = text.split(/\s+/);
+        const cmd = parts[0];
+        if (cmd === '/new' || cmd === '/clear') {
+          inputEl.value = '';
+          history = [];
+          chatEl.innerHTML = '';
+          if (emptyHint) { emptyHint.style.display = ''; chatEl.appendChild(emptyHint); }
+          if (typeof updateTokenCounter === 'function') updateTokenCounter();
+          return;
+        }
+        if (cmd === '/help') {
+          inputEl.value = '';
+          addErrorMessage('Команды: /new, /model <id>, /effort off|low|medium|high, /help');
+          return;
+        }
+        if (cmd === '/model' && parts[1]) {
+          const s = Settings.load();
+          s.model = parts.slice(1).join(' ');
+          Settings.save(s);
+          settings = Settings.load();
+          refreshModelBadge();
+          if (typeof refreshQuickSelectors === 'function') refreshQuickSelectors();
+          inputEl.value = '';
+          addErrorMessage('Модель: ' + s.model);
+          return;
+        }
+        if (cmd === '/effort' && parts[1]) {
+          const eff = parts[1];
+          if (['off', 'low', 'medium', 'high'].indexOf(eff) < 0) { addErrorMessage('Уровень: off|low|medium|high'); return; }
+          const s = Settings.load();
+          s.reasoningEffort = eff;
+          Settings.save(s);
+          settings = Settings.load();
+          refreshModelBadge();
+          if (typeof refreshQuickSelectors === 'function') refreshQuickSelectors();
+          inputEl.value = '';
+          addErrorMessage('Уровень: ' + eff);
+          return;
+        }
+      }
+
+      // Перед проверкой всегда перечитываем настройки из хранилища — источник истины localStorage
+      settings = Settings.load();
+      if (!settings.apiKey || !settings.baseUrl || !settings.model) {
+        openSettings();
+        if (settingsStatus) {
+          settingsStatus.textContent = 'Заполни Base URL, ключ и модель';
+          settingsStatus.className = 'status err';
+        }
         return;
       }
-      if (cmd === '/help') {
-        inputEl.value = '';
-        addErrorMessage('Команды: /new, /model <id>, /effort off|low|medium|high, /help');
-        return;
-      }
-      if (cmd === '/model' && parts[1]) {
-        const s = Settings.load();
-        s.model = parts.slice(1).join(' ');
-        Settings.save(s);
-        refreshModelBadge();
-        inputEl.value = '';
-        addErrorMessage('Модель: ' + s.model);
-        return;
-      }
-      if (cmd === '/effort' && parts[1]) {
-        const eff = parts[1];
-        if (['off', 'low', 'medium', 'high'].indexOf(eff) < 0) { addErrorMessage('Уровень: off|low|medium|high'); return; }
-        const s = Settings.load();
-        s.reasoningEffort = eff;
-        Settings.save(s);
-        refreshModelBadge();
-        inputEl.value = '';
-        addErrorMessage('Уровень: ' + eff);
-        return;
-      }
+
+      text = text.trim();
+      promptHistory.push(text);
+      if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
+      try { localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory)); } catch (e) {}
+      promptHistIdx = promptHistory.length;
+
+      inputEl.value = '';
+      autosize();
+      addUserMessage(text);
+      history.push({ role: 'user', content: text });
+      if (typeof updateTokenCounter === 'function') updateTokenCounter();
+      await runAgentLoop();
     }
-
-    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      openSettings();
-      settingsStatus.textContent = 'Заполни Base URL, ключ и модель';
-      settingsStatus.className = 'status err';
-      return;
-    }
-
-    text = text.trim();
-    promptHistory.push(text);
-    if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
-    try { localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory)); } catch (e) {}
-    promptHistIdx = promptHistory.length;
-
-    inputEl.value = '';
-    autosize();
-    addUserMessage(text);
-    history.push({ role: 'user', content: text });
-    if (typeof updateTokenCounter === 'function') updateTokenCounter();
-    await runAgentLoop();
-  }
 
   // Прогон агента по уже добавленному в history последнему user-сообщению.
   // Используется и из sendMessage, и из кнопки «Продолжить» (fork диалога).
